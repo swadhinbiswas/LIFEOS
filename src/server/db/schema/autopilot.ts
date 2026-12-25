@@ -44,6 +44,10 @@ export const autopilot_settings = sqliteTable(
     social_publish_enabled: integer("social_publish_enabled", { mode: "boolean" })
       .notNull()
       .default(true),
+    /** Opt-in AI narration of deterministic morning/evening digests (ADR-153). */
+    ai_digest_narration: integer("ai_digest_narration", { mode: "boolean" })
+      .notNull()
+      .default(false),
     daily_send_cap: integer("daily_send_cap").notNull().default(10),
     daily_publish_cap: integer("daily_publish_cap").notNull().default(5),
     /** Monthly/daily AI ceilings are config/env defaults; the column stores a user override. */

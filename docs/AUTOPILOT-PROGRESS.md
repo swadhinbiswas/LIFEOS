@@ -43,11 +43,20 @@
       handlers/pipeline, Gmail triage, Telegram, digests/reminders and social tests)
 - [x] `pnpm build`
 - [x] `pnpm eval` — 9/9
-- [x] Targeted e2e `tests/e2e/autopilot.spec.ts` — 2 passed (warmup + dashboard spec)
-- [x] e2e a11y `tests/e2e/a11y.spec.ts` — 4 passed (all routes × six presets incl. `/autopilot`)
+- [x] Targeted e2e `tests/e2e/autopilot.spec.ts` + `a11y.spec.ts` — **5 passed** (warmup,
+      dashboard incl. narration toggle persistence, axe all routes × six presets, job detail)
 - Manual: `scripts/backup.mjs --once` against a temp DB + attachments restored data; remote DB
   skipped honestly; `scripts/autopilot-worker.mjs --once` against a mock HTTP server wrote heartbeat;
   `docker compose config` validated all three services.
+
+## Follow-up work (post-build)
+
+- [x] **AI-narrated autopilot digests (ADR-153)** — opt-in `ai_digest_narration` setting
+      (migration 0028), mockable narration with `<untrusted_data source="digest">` wrapping, daily
+      budget + usage recording, dedupe before model call, deterministic fallback; UI toggle,
+      en/bn translations and `digest-narration.test.ts` + e2e persistence check.
+- [x] External-cron example for non-Docker hosts — documented in `docs/SELF_HOSTING.md`
+      (secret-safe `/etc/cron.d` example plus local `pnpm backup` cron note).
 
 ## Session log
 
@@ -76,3 +85,18 @@
   Follow-ups if desired: real Gmail/X/LinkedIn OAuth smoke tests with owner keys, inbox label/tag
   actions (would need a wider Gmail scope or Gmail modify scope, intentionally not requested yet),
   AI-narrated autopilot digests, and an external-cron example for non-Docker hosts.
+
+### 2026-12-25 — session 2 (complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 1 commits.
+- Built **AI-narrated autopilot digests (ADR-153)** without requiring a provider key: migration
+  `0028` adds `autopilot_settings.ai_digest_narration` (default false); settings schema/service/UI
+  and en/bn messages updated; digests narrate via configured/injected model with `<untrusted_data>`
+  wrapping, daily run/cost budget + `ai_usage` recording, pre-narration dedupe, and deterministic
+  fallback for disabled/no provider/limit/provider error; handlers unchanged.
+- Added **external-cron example** for non-Docker hosts in `docs/SELF_HOSTING.md`.
+- Gate green: typecheck, lint, format:check, 785 unit tests (108 files), 9/9 evals, build,
+  autopilot e2e + full axe sweep (5 passed).
+- Blocked on owner keys still: real Gmail/X/LinkedIn/Telegram OAuth smoke tests (fake transports and
+  Telegram mock outbox cover the paths). Next: user review/merge decision; optional next follow-up
+  remains Gmail label/tag actions, deliberately deferred to avoid widening OAuth scopes.

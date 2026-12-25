@@ -29,6 +29,10 @@ this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
 - **Docker (ADR-152)** — compose `autopilot` worker and `backup` sidecar with heartbeat health
   checks, `restart: unless-stopped`, consistent `VACUUM INTO` snapshots + attachments copy and
   retention in a named `lifeos-backups` volume; docs in `docs/SELF_HOSTING.md`.
+- **AI-narrated digests (ADR-153)** — opt-in `aiDigestNarration` setting rewrites deterministic
+  morning/evening digests through the configured AI provider with `<untrusted_data>` wrapping,
+  daily budget/usage accounting, dedupe before spending and deterministic fallback on no
+  provider, budget exhaustion or provider error.
 
 ### Security
 

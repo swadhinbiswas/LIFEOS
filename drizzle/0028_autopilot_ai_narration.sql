@@ -1,0 +1,1 @@
+ALTER TABLE `autopilot_settings` ADD `ai_digest_narration` integer DEFAULT false NOT NULL;

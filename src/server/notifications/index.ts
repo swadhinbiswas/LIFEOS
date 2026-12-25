@@ -283,6 +283,16 @@ export async function createNotification(
   return inserted.length > 0;
 }
 
+/** Whether a dedupe-keyed notification already exists (used to skip paid work on a retry). */
+export async function notificationExists(userId: string, dedupeKey: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(and(eq(notifications.user_id, userId), eq(notifications.dedupe_key, dedupeKey)))
+    .limit(1);
+  return Boolean(row);
+}
+
 async function countUnread(userId: string): Promise<number> {
   const [row] = await db
     .select({ value: sql<number>`count(*)` })

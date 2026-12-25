@@ -33,6 +33,7 @@ export function AutopilotSettingsForm({ settings }: { settings: AutopilotSetting
   const [emailTriageEnabled, setEmailTriageEnabled] = useState(settings.emailTriageEnabled);
   const [remindersEnabled, setRemindersEnabled] = useState(settings.remindersEnabled);
   const [socialPublishEnabled, setSocialPublishEnabled] = useState(settings.socialPublishEnabled);
+  const [aiDigestNarration, setAiDigestNarration] = useState(settings.aiDigestNarration);
   const [morningBriefTime, setMorningBriefTime] = useState(settings.morningBriefTime);
   const [eveningReviewTime, setEveningReviewTime] = useState(settings.eveningReviewTime);
   const [dailySendCap, setDailySendCap] = useState(String(settings.dailySendCap));
@@ -60,6 +61,7 @@ export function AutopilotSettingsForm({ settings }: { settings: AutopilotSetting
       emailTriageEnabled,
       remindersEnabled,
       socialPublishEnabled,
+      aiDigestNarration,
       morningBriefTime,
       eveningReviewTime,
       dailySendCap: toNumber(dailySendCap),
@@ -111,7 +113,11 @@ export function AutopilotSettingsForm({ settings }: { settings: AutopilotSetting
         <TuiCheckbox checked={socialPublishEnabled} onCheckedChange={setSocialPublishEnabled}>
           {t("socialPublishing")}
         </TuiCheckbox>
+        <TuiCheckbox checked={aiDigestNarration} onCheckedChange={setAiDigestNarration}>
+          {t("aiNarration")}
+        </TuiCheckbox>
       </div>
+      <p className="font-mono text-[10px] text-muted-foreground">{t("aiNarrationHint")}</p>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className={fieldClass}>

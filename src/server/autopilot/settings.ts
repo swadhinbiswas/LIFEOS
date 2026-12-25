@@ -25,6 +25,8 @@ export interface AutopilotSettings {
   emailTriageEnabled: boolean;
   remindersEnabled: boolean;
   socialPublishEnabled: boolean;
+  /** Opt-in AI narration of deterministic digests (ADR-153); off by default. */
+  aiDigestNarration: boolean;
   dailySendCap: number;
   dailyPublishCap: number;
   dailyAiBudgetMicros: number;
@@ -65,6 +67,7 @@ export const autopilotSettingsPatch = z
     emailTriageEnabled: z.boolean(),
     remindersEnabled: z.boolean(),
     socialPublishEnabled: z.boolean(),
+    aiDigestNarration: z.boolean(),
     dailySendCap: z.number().int().min(0).max(1_000),
     dailyPublishCap: z.number().int().min(0).max(1_000),
     dailyAiBudgetMicros: z.number().int().min(0).max(1_000_000_000_000),
@@ -89,6 +92,7 @@ export function defaultSettings(): AutopilotSettings {
     emailTriageEnabled: AUTOPILOT_DEFAULTS.emailTriageEnabled,
     remindersEnabled: AUTOPILOT_DEFAULTS.remindersEnabled,
     socialPublishEnabled: AUTOPILOT_DEFAULTS.socialPublishEnabled,
+    aiDigestNarration: false,
     dailySendCap: AUTOPILOT_DEFAULTS.dailySendCap,
     dailyPublishCap: AUTOPILOT_DEFAULTS.dailyPublishCap,
     dailyAiBudgetMicros:
@@ -117,6 +121,7 @@ export function resolveSettingsRow(
     emailTriageEnabled: row.email_triage_enabled,
     remindersEnabled: row.reminders_enabled,
     socialPublishEnabled: row.social_publish_enabled,
+    aiDigestNarration: row.ai_digest_narration,
     dailySendCap: row.daily_send_cap,
     dailyPublishCap: row.daily_publish_cap,
     // A row written under old env defaults still gets a sane value; 0 disables the ceiling.
@@ -151,6 +156,7 @@ function toRowValues(userId: string, settings: AutopilotSettings) {
     email_triage_enabled: settings.emailTriageEnabled,
     reminders_enabled: settings.remindersEnabled,
     social_publish_enabled: settings.socialPublishEnabled,
+    ai_digest_narration: settings.aiDigestNarration,
     daily_send_cap: settings.dailySendCap,
     daily_publish_cap: settings.dailyPublishCap,
     daily_ai_budget_micros: settings.dailyAiBudgetMicros,
@@ -185,6 +191,7 @@ export async function saveAutopilotSettings(
         email_triage_enabled: next.emailTriageEnabled,
         reminders_enabled: next.remindersEnabled,
         social_publish_enabled: next.socialPublishEnabled,
+        ai_digest_narration: next.aiDigestNarration,
         daily_send_cap: next.dailySendCap,
         daily_publish_cap: next.dailyPublishCap,
         daily_ai_budget_micros: next.dailyAiBudgetMicros,

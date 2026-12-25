@@ -33,14 +33,22 @@ test("autopilot: kill switch, Telegram link code and policy settings", async ({ 
   // Gmail: OAuth is not configured in the test env, so the honest status is shown (no dead button).
   await expect(page.getByText("Gmail OAuth is not configured on this server.")).toBeVisible();
 
-  // Policy settings: allowlist recipients and persist across reload.
+  // Policy settings: allowlist recipients, opt into AI narration, persist across reload.
   const recipients = page.locator("#autopilot-recipients");
   await recipients.fill("boss@example.test\nclient@example.test");
+  const narration = page.getByRole("checkbox", { name: "AI narration for briefs" });
+  await expect(narration).toHaveAttribute("aria-checked", "false");
+  await narration.click();
+  await expect(narration).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
   await page.reload();
   await expect(page.locator("#autopilot-recipients")).toHaveValue(
     "boss@example.test\nclient@example.test",
+  );
+  await expect(page.getByRole("checkbox", { name: "AI narration for briefs" })).toHaveAttribute(
+    "aria-checked",
+    "true",
   );
 
   // No social accounts connected shows the honest empty state instead of a dead composer.

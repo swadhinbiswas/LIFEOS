@@ -179,6 +179,25 @@ connection is refreshed by the button on `/settings/activity`.
 
 Call them with `Authorization: Bearer $CRON_SECRET`; without the secret the routes return 404.
 
+### External cron (no Docker)
+
+The Docker stack runs the `autopilot` worker for you. On a VM or PaaS without compose, schedule the
+same routes from cron (or the platform scheduler) using the secret in an env file — never inline it
+in a world-readable crontab:
+
+```cron
+# /etc/cron.d/lifeos — replace the URL; CRON_SECRET is read from /etc/lifeos.env
+* * * * * root . /etc/lifeos.env && curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://lifeos.example/api/cron/autopilot >/dev/null
+0 * * * * root . /etc/lifeos.env && curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://lifeos.example/api/cron/activity >/dev/null
+5 * * * * root . /etc/lifeos.env && curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://lifeos.example/api/cron/webhooks >/dev/null
+0 7 * * * root . /etc/lifeos.env && curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://lifeos.example/api/cron/proactive >/dev/null
+30 3 * * * root . /etc/lifeos.env && curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://lifeos.example/api/cron/purge >/dev/null
+```
+
+`/api/cron/autopilot` is idempotent, so running it alongside the worker or a platform scheduler is
+safe. For local SQLite backups without Docker, run `pnpm backup` (or `node scripts/backup.mjs
+--once`) daily from the same cron with `BACKUP_DIR`, `ATTACHMENTS_DIR` and `BACKUP_KEEP_DAYS` set.
+
 ### Autopilot integrations (ADR-148…150)
 
 - **Telegram:** set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` together, point the bot
