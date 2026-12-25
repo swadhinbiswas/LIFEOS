@@ -7,11 +7,6 @@ import { untrusted } from "@/server/ai/prompt";
 import { resolveModel } from "@/server/ai/providers";
 import { recordUsage, withinDailyBudget } from "@/server/ai/usage";
 import { createTask } from "@/server/api/v1/cards";
-import {
-  evaluateAndRecordAction,
-  markActionExecuted,
-  markActionFailed,
-} from "@/server/autopilot/actions";
 import { getAutopilotSettings, type AutopilotSettings } from "@/server/autopilot/settings";
 import { moveJobToStage } from "@/server/career";
 import { listJobApplications } from "@/server/career/applications";
@@ -19,6 +14,7 @@ import { db } from "@/server/db";
 import { gmail_drafts, gmail_messages } from "@/server/db/schema";
 import { getAiPrefs, getTimeZone } from "@/server/settings";
 
+import { runGmailAutoAction } from "./auto-action";
 import { createGmailTransport, type GmailMessageData, type GmailTransport } from "./client";
 import { getGmailAccessToken, getGmailConnectionView } from "./connections";
 import { applyLabelsToMessage, gmailLabelName } from "./labels";
@@ -360,47 +356,6 @@ async function resolvedModelFor(
   };
 }
 
-async function runAutoAction(
-  userId: string,
-  input: {
-    action: string;
-    summary: string;
-    payload: Record<string, unknown>;
-    dedupeKey: string;
-    now: Date;
-    timeZone: string;
-  },
-  execute: () => Promise<unknown>,
-): Promise<{ ok: boolean; duplicate: boolean; result?: unknown }> {
-  const evaluated = await evaluateAndRecordAction(userId, {
-    action: input.action,
-    source: "gmail",
-    summary: input.summary,
-    payload: input.payload,
-    dedupeKey: input.dedupeKey,
-    now: input.now,
-    timeZone: input.timeZone,
-  });
-  if (!evaluated.created) return { ok: false, duplicate: true };
-  if (!evaluated.mayExecute) {
-    // Auto actions should never queue; if policy ever changes, leaving it queued is the safe outcome.
-    return { ok: false, duplicate: false };
-  }
-  try {
-    const result = await execute();
-    await markActionExecuted(userId, evaluated.row.id, { result, now: input.now });
-    return { ok: true, duplicate: false, result };
-  } catch (error) {
-    await markActionFailed(
-      userId,
-      evaluated.row.id,
-      error instanceof Error ? error.message : String(error),
-      input.now,
-    );
-    throw error;
-  }
-}
-
 async function ensureMessage(
   userId: string,
   message: GmailMessageData,
@@ -520,7 +475,7 @@ async function processMessage(
   // 1. Create a task for actionable mail (AUTO, idempotent per message).
   if (triage.taskTitle && !cardId) {
     try {
-      const action = await runAutoAction(
+      const action = await runGmailAutoAction(
         userId,
         {
           action: "task.create",
@@ -556,7 +511,7 @@ async function processMessage(
     try {
       const match = await matchApplication(userId, message);
       if (match && match.stage.toLowerCase() !== triage.jobStage.toLowerCase()) {
-        const action = await runAutoAction(
+        const action = await runGmailAutoAction(
           userId,
           {
             action: "job.pipeline_update",
@@ -594,7 +549,7 @@ async function processMessage(
   if (triage.replyDraft && !draftRowId) {
     try {
       const draft = triage.replyDraft;
-      const action = await runAutoAction(
+      const action = await runGmailAutoAction(
         userId,
         {
           action: "draft.create",
@@ -663,7 +618,7 @@ async function processMessage(
   });
   if (tags.length > 0) {
     try {
-      const action = await runAutoAction(
+      const action = await runGmailAutoAction(
         userId,
         {
           action: "data.tag",
@@ -691,7 +646,7 @@ async function processMessage(
   // capability; official Labels API, add-only modify; best-effort and separately audited.
   if (options.labelWriteBack && tags.length > 0 && options.transport) {
     try {
-      const action = await runAutoAction(
+      const action = await runGmailAutoAction(
         userId,
         {
           action: "data.tag",

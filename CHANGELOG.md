@@ -47,6 +47,10 @@ this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
   cached `LifeOS/*` labels (`gmail_labels`, migration `0031`); add-only `messages.modify`; audited
   AUTO `data.tag` write-back action; refresh preserves granted scopes; `/autopilot` status,
   opt-in and return-to-minimal-access controls.
+- **Manual Gmail label backfill (ADR-158)** — `Apply labels to existing mail` action on
+  `/autopilot`; session-protected Server Action batches newest 25 eligible already-triaged
+  messages per click, derives/persists missing local tags from stored triage fields, applies the
+  same add-only audited labels, and is idempotent via the `gmail:labels:<id>` action keys.
 
 ### Security
 

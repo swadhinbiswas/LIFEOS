@@ -1677,7 +1677,11 @@
       "gmailLabelsOff": "Gmail labels off (local tags only)",
       "gmailEnableLabels": "Enable Gmail labels (broader permission)",
       "gmailUseMinimalScopes": "Use minimal Gmail access",
-      "gmailLabelsHint": "Optional: requests Gmail modify permission to add LifeOS/* labels. LifeOS still never sends or deletes mail; reconnect with minimal access to turn labels off."
+      "gmailLabelsHint": "Optional: requests Gmail modify permission to add LifeOS/* labels. LifeOS still never sends or deletes mail; reconnect with minimal access to turn labels off.",
+      "gmailSyncLabels": "Apply labels to existing mail",
+      "gmailLabelsSynced": "Labeled {labeled} of {eligible} eligible email(s); {failures} failed, {remaining} remaining.",
+      "gmailLabelsSyncedNone": "All eligible triaged email already has Gmail label actions.",
+      "gmailLabelsSyncUnavailable": "Connect Gmail with labels enabled first."
     }
   },
   "About": {

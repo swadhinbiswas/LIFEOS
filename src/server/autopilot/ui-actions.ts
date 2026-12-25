@@ -6,6 +6,7 @@ import { writeAudit } from "@/server/ai/audit";
 import type { ActionResult } from "@/server/boards/actions";
 import { getServerSession } from "@/server/auth/session";
 import { disconnectGmail } from "@/server/gmail/connections";
+import { syncTriagedGmailLabels } from "@/server/gmail/relabel";
 import { triageGmailInbox } from "@/server/gmail/triage";
 import { disconnectSocialAccount } from "@/server/social/accounts";
 import {
@@ -228,6 +229,8 @@ export async function runEmailTriageAction(): Promise<
     tasksCreated: number;
     jobUpdates: number;
     draftsCreated: number;
+    tagged: number;
+    labelsApplied: number;
     skipped?: string;
   }>
 > {
@@ -239,6 +242,8 @@ export async function runEmailTriageAction(): Promise<
         tasksCreated: 0,
         jobUpdates: 0,
         draftsCreated: 0,
+        tagged: 0,
+        labelsApplied: 0,
         skipped: result.skipped,
       };
     }
@@ -247,6 +252,46 @@ export async function runEmailTriageAction(): Promise<
       tasksCreated: result.tasksCreated,
       jobUpdates: result.jobUpdates,
       draftsCreated: result.draftsCreated,
+      tagged: result.tagged,
+      labelsApplied: result.labelsApplied,
+    };
+  });
+}
+
+/**
+ * Manually apply Gmail labels to already-triaged messages (ADR-158). Explicit user action only;
+ * requires label-write-back capability and reuses the audited add-only label path. Batches the
+ * newest eligible messages (service caps at 25 by default / 100 max).
+ */
+export async function syncGmailLabelsAction(): Promise<
+  ActionResult<{
+    skipped?: string;
+    eligible: number;
+    labeled: number;
+    failures: number;
+    remaining: number;
+  }>
+> {
+  return run(async (userId) => {
+    const result = await syncTriagedGmailLabels(userId);
+    if (result.labeled > 0 || result.failures > 0) {
+      await writeAudit(userId, {
+        actor: "user",
+        action: "autopilot.gmail_labels_synced",
+        detail: {
+          eligible: result.eligible,
+          labeled: result.labeled,
+          failures: result.failures,
+          remaining: result.remaining,
+        },
+      });
+    }
+    return {
+      ...(result.skipped ? { skipped: result.skipped } : {}),
+      eligible: result.eligible,
+      labeled: result.labeled,
+      failures: result.failures,
+      remaining: result.remaining,
     };
   });
 }

@@ -2,7 +2,7 @@
 
 > Read this first every session. Work on branch `feat/autopilot-24-7`. One small feature at a time;
 > never merge to `master`, never deploy to production, never use real accounts/data.
-> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-157).
+> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-158).
 
 ## Build order
 
@@ -69,6 +69,10 @@
       requesting `gmail.modify` only on user action; capability derived from granted scopes;
       `gmail_labels` cache (migration 0031); official Labels API + message/modify add-only;
       best-effort audited action; refresh preserves scopes; UI status/opt-in/minimal link; tests.
+- [x] **Manual label sync for already-triaged mail (ADR-158)** — session-protected Server Action +
+      `/autopilot` button; newest 25 eligible processed messages per call; derives missing tags
+      from stored triage fields and writes them locally; add-only Gmail labels; audited AUTO
+      `data.tag` per message; idempotent via existing `gmail:labels:<id>` action keys; tests.
 
 ## Session log
 
@@ -178,3 +182,22 @@
   transport, OAuth scope/fallback mocks and connection refresh tests cover all paths.
 - Next: user review/merge decision; optional follow-ups are real-key smoke tests once keys exist
   or live re-label action for previously triaged messages (currently new triage passes only).
+
+### 2026-12-25 — session 6 (complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 5.
+- Built **manual Gmail label backfill (ADR-158)**: `syncTriagedGmailLabels` + session-protected
+  `syncGmailLabelsAction`; `/autopilot` Gmail section (labels on) shows **Apply labels to existing
+  mail**. Processes newest max 25 eligible processed messages per click (service cap 100), skips
+  rows with existing `gmail:labels:<id>` actions (executed or failed) and untriaged/untagged rows;
+  derives missing tags from stored category/card/application/draft/AI fields via
+  `deriveTagsForStoredMessage` and persists them locally; applies Gmail labels through the same
+  add-only official path and audited AUTO `data.tag` action. Extracted shared
+  `runGmailAutoAction` helper for triage + backfill.
+- Gate green: typecheck, lint, format:check, **828 unit tests (118 files)**, 9/9 evals, build,
+  e2e `autopilot.spec.ts` + `a11y.spec.ts` **5 passed** (full axe × six presets).
+- Blocked on owner keys still: live Gmail label sync smoke test; fake label-capable transport and
+  DB integration tests cover batching, derivation, capability gating, failure retention and
+  idempotency.
+- Next: user review/merge decision; optional follow-up is real-key smoke tests once keys exist
+  (no further planned code follow-up left in the backlog).

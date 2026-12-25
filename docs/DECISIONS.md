@@ -3979,3 +3979,40 @@ tag?)` filters by exact JSON tag value), and the dashboard shows tag chips next 
     retro-labelled automatically unless retriaged/manually re-run (processed rows are skipped).
   - Residual: `gmail.modify` technically also allows other write operations; the app has no code
     path that sends or deletes mail, and the UI/ADR state the permission scope clearly.
+
+---
+
+## ADR-158 — Manual label sync for already-triaged mail (backfill, add-only, no new permissions)
+
+- **Context:** ADR-157 applies Gmail labels only during a new triage pass. Messages triaged before
+  the connection opted into `gmail.modify` — and messages whose local tags existed from ADR-156 —
+  therefore remained unlabeled in Gmail. A manual, user-triggered backfill is needed without
+  creating a background job that could mass-modify mail or requesting any additional scope.
+- **Decision:**
+  - **Explicit user action on `/autopilot`:** when `labelWriteBack` is on, the Gmail section shows
+    an **Apply labels to existing mail** button backed by a session-protected Server Action. It
+    runs only on click, batches at most 25 messages per call (service max 100), and returns counts.
+  - **Only already-triaged messages without a label action.** Candidates are the user's processed
+    `gmail_messages` ordered newest-first, excluding any message that already has a
+    `gmail:labels:<gmailId>` action row (executed or failed) and excluding untriaged/untagged rows.
+    This makes repeat clicks idempotent and avoids duplicate side effects or audit rows; a failed
+    label action remains visible for diagnosis rather than being silently replayed.
+  - **Tags come from local tags first, then derived from stored triage fields.** Old rows with an
+    empty `tags` array derive category from `triage_category`, plus `task-created` / `job-updated`
+    / `draft-created` from stored `card_id` / `application_id` / `draft_id`, plus `ai-triaged` when
+    stored `triage_json.source === "ai"`. Derived tags are written back locally so the dashboard
+    filter and chips become consistent. Rows with no derivable tags are skipped.
+  - **Same safety posture as ADR-157:** requires the granted `gmail.modify` capability; uses
+    `applyLabelsToMessage` (official Labels API, add-only `messages.modify`); each message is an
+    audited AUTO `data.tag` action already classified by the policy engine; failures increment the
+    failure count, mark the action failed and leave local tags intact; no send/archive/delete/read
+    state changes.
+  - **Reuses one Gmail auto-action helper** extracted from `triage.ts` so both live triage and
+    manual sync evaluate policy, record executed state and record failures identically.
+- **Consequences:**
+  - Existing users can opt into labels and backfill recent triaged mail in batches without a new
+    OAuth flow or background mass-mutation risk.
+  - Messages older than the fetched recent window require another click after the newer batch is
+    processed (each call picks the newest unlabeled eligible rows); the UI reports counts.
+  - If a message's label sync failed, the failed action is visible in activity/errors and a future
+    explicit retry mechanism would need its own decision; it is not silently re-run here.

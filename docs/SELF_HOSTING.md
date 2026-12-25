@@ -209,8 +209,9 @@ safe. For local SQLite backups without Docker, run `pnpm backup` (or `node scrip
   first with the minimum scopes `gmail.readonly` + `gmail.compose`; LifeOS creates drafts and
   never sends mail. The optional **Enable Gmail labels** button on `/autopilot` re-runs consent with
   `gmail.modify` added so LifeOS can create `LifeOS/*` labels and add them to messages (add-only;
-  no archive/delete/read-marking). Without the pair the connect button is hidden and manual triage
-  reports "not configured".
+  no archive/delete/read-marking); once enabled, **Apply labels to existing mail** backfills
+  already-triaged messages in small batches. Without the pair the connect button is hidden and
+  manual triage reports "not configured".
 - **X / LinkedIn:** set the provider client id/secret pair and optional redirect URI. Only official
   APIs are called; publishing is policy-gated and allowlisted templates/accounts can auto-publish
   within the daily cap, with a delete-based undo window.

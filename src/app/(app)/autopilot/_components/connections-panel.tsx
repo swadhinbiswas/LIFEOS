@@ -12,6 +12,7 @@ import {
   disconnectGmailAction,
   disconnectSocialAccountAction,
   runEmailTriageAction,
+  syncGmailLabelsAction,
   unlinkTelegramAction,
 } from "@/server/autopilot/ui-actions";
 
@@ -68,22 +69,50 @@ export function ConnectionsPanel({
   };
 
   const triage = () => {
+    let message = "";
     void run(async () => {
       const result = await runEmailTriageAction();
       if (result.ok) {
         const data = result.data;
-        if (data.skipped) return { ok: true as const, data, message: data.skipped };
-        setStatus(
-          t("gmailTriageDone", {
-            processed: data.processed,
-            tasks: data.tasksCreated,
-            jobs: data.jobUpdates,
-            drafts: data.draftsCreated,
-          }),
-        );
+        message = data.skipped
+          ? data.skipped
+          : t("gmailTriageDone", {
+              processed: data.processed,
+              tasks: data.tasksCreated,
+              jobs: data.jobUpdates,
+              drafts: data.draftsCreated,
+            });
       }
       return result;
-    }, "");
+    }, "").then(() => {
+      if (message) setStatus(message);
+    });
+  };
+
+  const syncLabels = () => {
+    let message = "";
+    void run(async () => {
+      const result = await syncGmailLabelsAction();
+      if (result.ok) {
+        const data = result.data;
+        if (data.skipped) {
+          message =
+            data.skipped === "labels_off" ? t("gmailLabelsOff") : t("gmailLabelsSyncUnavailable");
+        } else if (data.labeled === 0 && data.failures === 0) {
+          message = t("gmailLabelsSyncedNone");
+        } else {
+          message = t("gmailLabelsSynced", {
+            labeled: data.labeled,
+            eligible: data.eligible,
+            failures: data.failures,
+            remaining: data.remaining,
+          });
+        }
+      }
+      return result;
+    }, "").then(() => {
+      if (message) setStatus(message);
+    });
   };
 
   const disconnectSocial = (id: string) => {
@@ -188,6 +217,18 @@ export function ConnectionsPanel({
                   ) : null}
                 </>
               )}
+              {gmail.labelWriteBack ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  data-slot="gmail-sync-labels"
+                  onClick={() => void syncLabels()}
+                >
+                  {busy ? "…" : t("gmailSyncLabels")}
+                </Button>
+              ) : null}
               {gmail.labelWriteBack && gmail.configured ? (
                 <Button asChild size="xs" variant="ghost">
                   <a href="/api/integrations/gmail/connect">{t("gmailUseMinimalScopes")}</a>

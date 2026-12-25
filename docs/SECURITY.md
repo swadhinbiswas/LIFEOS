@@ -80,8 +80,10 @@ implied.
   are local (`gmail_messages.tags`); actual Gmail label write-back is a separate explicit opt-in
   flow (`/api/integrations/gmail/connect?labels=1`) that requests `gmail.modify` only on user
   action, derives capability from the granted scopes, uses add-only `messages.modify` and never
-  removes labels, marks read, archives, deletes or sends. Token refresh merges stored scopes when
-  the response omits them. Queued actions never block other work.
+  removes labels, marks read, archives, deletes or sends. The manual "Apply labels to existing
+  mail" backfill (ADR-158) runs only on explicit user action through the same guarded add-only
+  path and audited action keys. Token refresh merges stored scopes when the response omits them.
+  Queued actions never block other work.
 - **OAuth and tokens.** Gmail/X/LinkedIn use signed, expiring HMAC state tokens (X's PKCE verifier
   is encrypted inside the state) and AES-256-GCM encrypted access/refresh tokens at rest. Tokens
   never reach a client view; provider errors are status-only so tokens cannot leak into logs.
