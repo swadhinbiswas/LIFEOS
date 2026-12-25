@@ -62,7 +62,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "work",
     key: "sectionWork",
-    hrefs: ["/dashboard", "/ai", "/tasks", "/inbox", "/calendar", "/reviews"],
+    hrefs: ["/dashboard", "/autopilot", "/ai", "/tasks", "/inbox", "/calendar", "/reviews"],
   },
   {
     id: "life",
@@ -111,6 +111,7 @@ export const NAV_SECTIONS: NavSection[] = [
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", key: "dashboard", icon: LayoutDashboard },
+  { href: "/autopilot", key: "autopilot", icon: Bot },
   { href: "/ai", key: "copilot", icon: Sparkles },
   { href: "/calendar", key: "calendar", icon: CalendarDays },
   { href: "/reviews", key: "reviews", icon: ClipboardCheck },

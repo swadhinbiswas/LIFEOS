@@ -6,9 +6,9 @@ import { runCopilotTurn } from "@/server/ai/agent";
 import { buildUserContext } from "@/server/ai/context";
 import { ensureConversation, replaceMessages } from "@/server/ai/conversations";
 import { resolveModel } from "@/server/ai/providers";
-import { recordUsage, withinBudget } from "@/server/ai/usage";
+import { recordUsage, withinBudget, withinDailyBudget } from "@/server/ai/usage";
 import { getServerSession } from "@/server/auth/session";
-import { getAiPrefs } from "@/server/settings";
+import { getAiPrefs, getTimeZone } from "@/server/settings";
 
 /**
  * The copilot streaming endpoint (spec §8). Session-authenticated, budget-capped and provider-
@@ -35,6 +35,12 @@ export async function POST(request: Request): Promise<Response> {
   const budget = await withinBudget(session.user.id);
   if (!budget.ok) {
     return Response.json({ error: "monthly AI limit reached" }, { status: 429 });
+  }
+  const daily = await withinDailyBudget(session.user.id, new Date(), {
+    timeZone: await getTimeZone(session.user.id),
+  });
+  if (!daily.ok) {
+    return Response.json({ error: "daily AI limit reached" }, { status: 429 });
   }
 
   const prefs = await getAiPrefs(session.user.id);

@@ -68,6 +68,7 @@ const SHELL_ROUTES = [
   "/settings/billing",
   "/settings/data",
   "/ai",
+  "/autopilot",
   "/onboarding",
   "/docs",
   "/docs/api",
