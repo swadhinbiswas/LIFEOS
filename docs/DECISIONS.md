@@ -4106,3 +4106,39 @@ tag?)` filters by exact JSON tag value), and the dashboard shows tag chips next 
     the next scheduled tick still gets a fresh chance.
   - A permanently bad/missing single message does not fail the whole job or block new mail; its
     failure is counted/logged and its row remains unprocessed for a later successful fetch.
+
+---
+
+## ADR-162 — Brand mark and app icons behind the README; README grounded in shipped features
+
+- **Context:** The first README predated most of the product and had drifted: it told readers to run
+  removed `pnpm db:seed`/`/demo` flows, listed only a subset of commands and docs, used an outdated
+  ADR range for autopilot, and had no logo. The app also referenced `/icon.svg` only from the web
+  manifest, so browser tabs had no favicon link and installers on platforms that ignore SVG icons
+  had no raster fallback. README is rendered verbatim in `/docs` and is public on GitHub, so every
+  claim and image must be real and present in the repository.
+- **Decision:**
+  - **Brand mark:** a rounded terminal tile (dark `#1a1b26`/`#24283b` surface) carrying a
+    cyan-to-blue `L` finished with a green cursor block — the initial plus a terminal prompt —
+    paired with a monospaced `LifeOS` wordmark and `PERSONAL OPERATING SYSTEM`.
+  - **Committed assets under `public/`:** `logo.svg` (1200×300 lockup) and `logo.png`, `icon.svg`
+    (transparent-corner rounded mark), `icon-maskable.svg` (full-bleed safe-zone mark),
+    `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` (180×180) and
+    a multi-size `favicon.ico` (16/32/48). PNGs are rasterized from the SVGs so the mark stays
+    identical across renderers.
+  - **Wiring:** `src/app/layout.tsx` metadata declares the favicon/SVG/PNG/apple icons;
+    `src/app/manifest.ts` lists SVG + 192/512 PNG as `purpose: "any"` and the 512 PNG as
+    `purpose: "maskable"`. A manifest test asserts every listed source exists under `public/`.
+  - **README rewrite:** centered logo, tagline and badges; real dashboard/tasks screenshots
+    labelled as sample data; a feature map; corrected Quickstart (empty accounts, `.data` directory
+    and local migration, outbox verification links); Docker Compose self-host quickstart; autopilot
+    safety table; API/MCP/CLI/webhooks/ingest overview with a real curl example; accurate
+    configuration, commands, documentation links and license wording. Removed the non-existent
+    `db:seed` and demo instructions and the stale ADR/feature claims.
+- **Consequences:**
+  - GitHub and the in-app docs show a consistent, legible logo and screenshots; installed PWAs and
+    browser tabs have working icons in SVG and raster formats.
+  - The README is a verified entry point rather than a partial snapshot; future feature changes
+    should update its feature/command tables alongside the docs.
+  - The closed-source/SaaS parts of the product spec remain unchanged; no new runtime dependency
+    is added (raster assets are committed; `rsvg-convert` is build-time only, not shipped).

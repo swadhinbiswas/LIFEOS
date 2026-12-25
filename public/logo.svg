@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">LifeOS</title>
+  <desc id="desc">The LifeOS logo: a rounded terminal tile containing a stylized L and a cursor block, followed by the LifeOS wordmark and the words Personal Operating System.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1a1b26"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="300" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#24283b"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <linearGradient id="l" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7dcfff"/>
+      <stop offset="1" stop-color="#7aa2f7"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="1192" height="292" rx="52" fill="url(#bg)" stroke="#3b4261" stroke-width="4"/>
+  <!-- Mark: rounded tile (viewBox 512, scaled 0.375 -> 192) -->
+  <svg x="58" y="54" width="192" height="192" viewBox="0 0 512 512">
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tile)" stroke="#3b4261" stroke-width="8"/>
+    <path d="M164 138 V298 Q164 342 208 342 H332" fill="none" stroke="url(#l)" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="358" y="294" width="52" height="52" rx="14" fill="#9ece6a"/>
+  </svg>
+  <text x="288" y="158" font-family="'FiraCode Nerd Font Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="112" font-weight="700" letter-spacing="-2"><tspan fill="#c0caf5">Life</tspan><tspan fill="#7aa2f7">OS</tspan></text>
+  <text x="293" y="218" font-family="'FiraCode Nerd Font Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="25" font-weight="500" letter-spacing="6" fill="#7dcfff">PERSONAL OPERATING SYSTEM</text>
+</svg>

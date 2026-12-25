@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="LifeOS">
+  <defs>
+    <linearGradient id="lifeos-maskable-bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#24283b"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <linearGradient id="lifeos-maskable-l" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7dcfff"/>
+      <stop offset="1" stop-color="#7aa2f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#lifeos-maskable-bg)"/>
+  <path d="M164 138 V298 Q164 342 208 342 H332" fill="none" stroke="url(#lifeos-maskable-l)" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="358" y="294" width="52" height="52" rx="14" fill="#9ece6a"/>
+</svg>
