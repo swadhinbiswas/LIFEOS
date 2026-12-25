@@ -2,7 +2,7 @@
 
 > Read this first every session. Work on branch `feat/autopilot-24-7`. One small feature at a time;
 > never merge to `master`, never deploy to production, never use real accounts/data.
-> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-159).
+> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-160).
 
 ## Build order
 
@@ -229,3 +229,17 @@
   `docker compose config`, script syntax checks; no route/component changes so prior e2e remains
   valid and was not re-run.
 - Next: user review/merge decision; optional real-key smoke tests once keys are available.
+
+### 2026-12-25 — session 8 (complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 7.
+- Built **self-healing Gmail label cache (ADR-160)** from the review's stale-cache observation:
+  `GmailApiError` now carries the HTTP status; `applyLabelsToMessage` invalidates only the
+  affected `gmail_labels` rows on a 400/404, re-resolves/recreates labels through the official
+  Labels API and retries the add-only modify once (reports `recovered: true`); non-recoverable
+  errors still fail immediately. Label-validating fake-transport test proves remote deletion
+  recovery and cache refresh.
+- Gate green: typecheck, lint, format:check, **836 unit tests (120 files)**, 9/9 evals, build.
+  No route/component changes, so prior e2e remains valid and was not re-run.
+- Blocked on owner keys still: live Gmail label/recovery smoke test; all paths covered with fake
+  transports/DB tests. Next: user review/merge decision; optional real-key smoke tests.

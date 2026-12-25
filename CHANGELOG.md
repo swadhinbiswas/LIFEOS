@@ -51,6 +51,18 @@ this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
   `/autopilot`; session-protected Server Action batches newest 25 eligible already-triaged
   messages per click, derives/persists missing local tags from stored triage fields, applies the
   same add-only audited labels, and is idempotent via the `gmail:labels:<id>` action keys.
+- **Self-healing Gmail label cache (ADR-160)** — typed `GmailApiError` status; when
+  `messages.modify` returns 400/404 the affected `gmail_labels` cache rows are invalidated,
+  labels are re-resolved/recreated through the official API, and the add-only modify is retried
+  once.
+
+### Fixed
+
+- **Code review corrections (ADR-159)** — Gmail backfill filters acted rows in SQL before its
+  window; `email.triage` retries list failures instead of treating them as skips; duplicate
+  executed Gmail auto-actions restore links/tags on retry; LinkedIn API version is configurable
+  (`LINKEDIN_API_VERSION`, default `202611`); terminal jobs are pruned daily; worker HTTP timeout
+  raised to 5 minutes.
 
 ### Security
 

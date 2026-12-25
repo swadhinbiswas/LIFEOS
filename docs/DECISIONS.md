@@ -4052,3 +4052,28 @@ tag?)` filters by exact JSON tag value), and the dashboard shows tag chips next 
     retry recovery, social wire requests); prune wiring and worker timeout are small and verified
     via existing tests/smoke run.
   - Stale LinkedIn versions now fail with a clear env update path rather than a hidden hardcode.
+
+---
+
+## ADR-160 — Self-healing Gmail label cache on remote label deletion
+
+- **Context:** ADR-157/158 cache each user's `LifeOS/*` label ids in `gmail_labels` to avoid repeated
+  Labels API reads. The review noted a stale-cache failure mode: if a user deletes a label in Gmail
+  (or it is replaced), the cached id stays and every later `messages.modify` call fails with a 400
+  invalid-label error, permanently breaking label write-back and backfill.
+- **Decision:**
+  - **Gmail API errors carry their HTTP status** (`GmailApiError` from `client.ts`) instead of only a
+    message string; existing message text is unchanged for callers/logs.
+  - **`applyLabelsToMessage` retries once after invalidating its cached label rows** when
+    `messages.modify` fails with status 400 or 404. It deletes only the `gmail_labels` rows for the
+    labels involved, re-resolves them through the official `labels.list`/`labels.create` APIs,
+    updates the cache, and retries the add-only modify once. A second failure is surfaced normally
+    (the audited action is marked failed); non-4xx/non-label errors are never retried.
+  - No new OAuth scope, no message mutation beyond the same add-only modify, and no change to the
+    audited AUTO `data.tag` action shape. The applied-labels result reports `recovered: true` when
+    the retry succeeded.
+- **Consequences:**
+  - Deleted/recreated Gmail labels self-heal on the next triage or manual backfill without user
+    intervention or cache corruption; deleted messages still fail after the single retry.
+  - Tests use a label-validating fake transport that rejects stale ids and prove cache refresh,
+    label recreation and one-retry recovery.

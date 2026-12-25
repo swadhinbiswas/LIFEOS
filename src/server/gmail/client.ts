@@ -55,6 +55,16 @@ export interface GmailLabel {
   name: string;
 }
 
+/** Gmail API failure carrying the HTTP status so callers can recover stale label ids (ADR-160). */
+export class GmailApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "GmailApiError";
+    this.status = status;
+  }
+}
+
 export interface GmailTransport {
   listMessageIds(query: string, maxResults: number): Promise<string[]>;
   getMessage(id: string): Promise<GmailMessageData>;
@@ -160,7 +170,10 @@ async function jsonFetch<T>(url: string, init: RequestInit, accessToken: string)
     signal: AbortSignal.timeout(GMAIL_TIMEOUT_MS),
   });
   if (!response.ok) {
-    throw new Error(`gmail api request failed with status ${response.status}`);
+    throw new GmailApiError(
+      `gmail api request failed with status ${response.status}`,
+      response.status,
+    );
   }
   return (await response.json()) as T;
 }

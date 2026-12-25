@@ -4,11 +4,11 @@ import { newId } from "@/lib/id";
 import { db } from "@/server/db";
 import { gmail_labels } from "@/server/db/schema";
 
-import type { GmailTransport } from "./client";
+import { GmailApiError, type GmailTransport } from "./client";
 import type { EmailTag } from "./tags";
 
 /**
- * Gmail label write-back (ADR-157). Only called when the connection explicitly granted
+ * Gmail label write-back (ADR-157/160). Only called when the connection explicitly granted
  * `gmail.modify` via the opt-in OAuth flow. Uses the official Gmail Labels API to find/create
  * `LifeOS/*` labels (cached in `gmail_labels`) and `messages.modify` with `addLabelIds` only:
  * LifeOS never removes labels, marks read, archives, deletes or sends mail.
@@ -35,25 +35,19 @@ export function gmailLabelName(tag: EmailTag): string {
 export interface AppliedLabels {
   labelIds: string[];
   labels: string[];
+  /** True when a stale cache entry was invalidated and the add succeeded on retry (ADR-160). */
+  recovered?: boolean;
 }
 
-/**
- * Resolve cached/created label ids and add them to a Gmail message. Throws when the transport has
- * no label capability or the Gmail API fails; the caller records the failed AUTO action.
- */
-export async function applyLabelsToMessage(
+async function resolveLabelIds(
   userId: string,
   transport: GmailTransport,
-  tags: readonly EmailTag[],
-  gmailMessageId: string,
-  now: Date = new Date(),
-): Promise<AppliedLabels> {
-  if (tags.length === 0) return { labelIds: [], labels: [] };
+  names: string[],
+  now: Date,
+): Promise<Map<string, string>> {
   if (!transport.listLabels || !transport.createLabel || !transport.addMessageLabels) {
     throw new Error("gmail label transport is unavailable");
   }
-
-  const names = [...new Set(tags.map(gmailLabelName))];
   const cached = await db
     .select()
     .from(gmail_labels)
@@ -88,8 +82,42 @@ export async function applyLabelsToMessage(
         });
     }
   }
+  return ids;
+}
 
-  const labelIds = names.map((name) => ids.get(name)).filter((id): id is string => Boolean(id));
-  await transport.addMessageLabels(gmailMessageId, labelIds);
-  return { labelIds, labels: names };
+/**
+ * Resolve cached/created label ids and add them to a Gmail message. On a 400/404 from
+ * `messages.modify` (stale cached label id after remote deletion, or label/message mismatch), the
+ * rows for these labels are invalidated, re-resolved once and the add retried once (ADR-160).
+ * Throws when the transport has no label capability or the Gmail API still fails.
+ */
+export async function applyLabelsToMessage(
+  userId: string,
+  transport: GmailTransport,
+  tags: readonly EmailTag[],
+  gmailMessageId: string,
+  now: Date = new Date(),
+): Promise<AppliedLabels> {
+  if (tags.length === 0) return { labelIds: [], labels: [] };
+  const names = [...new Set(tags.map(gmailLabelName))];
+  let ids = await resolveLabelIds(userId, transport, names, now);
+  const labelIds = () =>
+    names.map((name) => ids.get(name)).filter((id): id is string => Boolean(id));
+
+  try {
+    await transport.addMessageLabels!(gmailMessageId, labelIds());
+    return { labelIds: labelIds(), labels: names };
+  } catch (error) {
+    const recoverable =
+      error instanceof GmailApiError && (error.status === 400 || error.status === 404);
+    if (!recoverable) throw error;
+
+    // Drop only this user's cached rows for the labels involved, then re-discover/create them.
+    await db
+      .delete(gmail_labels)
+      .where(and(eq(gmail_labels.user_id, userId), inArray(gmail_labels.name, names)));
+    ids = await resolveLabelIds(userId, transport, names, now);
+    await transport.addMessageLabels!(gmailMessageId, labelIds());
+    return { labelIds: labelIds(), labels: names, recovered: true };
+  }
 }
