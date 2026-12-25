@@ -3893,3 +3893,44 @@ defect this repo treats as a bug rather than a flourish.
     new columns default null and fall back to env/heuristics.
   - e2e coverage adds the custom endpoint fields and OpenCode catalog control; axe sweep and the
     existing Command Code scoping test stay green.
+
+---
+
+## ADR-156 — Email tags and sorting stay local; Gmail label write-back waits for explicit scope consent
+
+- **Context:** The AUTO policy allows "read, sort, tag, summarize, create or update tasks, remind,
+  draft". Gmail triage currently classifies mail, creates tasks, updates matched job stages and
+  drafts replies, but the classification was not kept as tags or exposed as a filter on the
+  dashboard. The deferred follow-up was Gmail label/tag actions. Google's Gmail API scope table
+  (verified 2026-12-25) shows there is no narrow message-label scope: `gmail.labels` edits label
+  definitions only, while applying/removing labels on messages needs `gmail.modify`, a restricted
+  scope covering read/compose/send across the mailbox. Requesting that silently would violate the
+  minimum-OAuth rule in the original brief.
+- **Decision:**
+  - **Implement tags locally in LifeOS without widening Gmail OAuth.** Add a `tags` JSON column
+    on `gmail_messages` (migration `0030`). The existing `gmail.readonly` + `gmail.compose` scopes
+    are unchanged; no message is modified, labelled, archived or marked read in Gmail.
+  - **One tag vocabulary in `src/server/gmail/tags.ts`:** `needs-reply`, `deadline`, `job`,
+    `worth-knowing`, `skipped` from the triage category, plus `task-created`, `job-updated`,
+    `draft-created` when the corresponding AUTO action actually ran, and `ai-triaged` when the AI
+    enrichment path produced the classification. Tags are deduplicated and parsed liberally so a
+    malformed stored value degrades to `[]` rather than breaking a page.
+  - **Tagging is an audited AUTO policy action (`data.tag`), idempotent per Gmail message** via
+    the existing action dedupe key `gmail:tags:<gmailId>` and the `runAutoAction` path. A retried
+    triage job does not create duplicate tag actions or tasks/drafts.
+  - **Sorting/filtering is available at the service layer** (`listTriagedMessages(userId, limit,
+tag?)` filters by exact JSON tag value), and the dashboard shows tag chips next to recent
+    triaged mail. Tags are returned in the dashboard read model; no secrets/tokens cross the
+    boundary.
+  - **Gmail label write-back is explicitly not shipped yet.** If the owner later wants actual
+    Gmail labels, it must be an explicit separate consent flow requesting `gmail.modify` (or a
+    user-supplied Google OAuth client with that scope), documented on `/autopilot` and recorded in
+    a new ADR. Until then, local tags deliver "sort, tag" without broader mailbox permissions.
+- **Consequences:**
+  - Gmail connections keep the minimum scopes and need no re-consent; existing triage messages
+    simply read as untagged until reprocessed/newly triaged.
+  - The dashboard and service filters work offline and under tests without a Gmail key; a fake
+    transport covers the full tagging path.
+  - If write-back is added later it should reuse the same tag vocabulary mapped to prefixed Gmail
+    labels (e.g. `LifeOS/Needs Reply`) and remain a `data.tag` auto action, with a separate policy
+    decision for label creation/application.

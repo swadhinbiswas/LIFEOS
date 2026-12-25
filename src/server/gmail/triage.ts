@@ -1,5 +1,5 @@
 import { generateText, type LanguageModel } from "ai";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, like } from "drizzle-orm";
 import { z } from "zod";
 
 import { newId } from "@/lib/id";
@@ -21,6 +21,7 @@ import { getAiPrefs, getTimeZone } from "@/server/settings";
 
 import { createGmailTransport, type GmailMessageData, type GmailTransport } from "./client";
 import { getGmailAccessToken } from "./connections";
+import { isEmailTag, serializeEmailTags, tagsForTriage, type EmailTag } from "./tags";
 
 /**
  * Gmail triage (ADR-148). Official Gmail API data is untrusted: every model call wraps the email in
@@ -75,6 +76,8 @@ export interface TriageSummary {
   tasksCreated: number;
   jobUpdates: number;
   draftsCreated: number;
+  /** Messages that received local LifeOS tags this pass (ADR-156). */
+  tagged: number;
   aiUsed: number;
   failures: number;
 }
@@ -453,6 +456,7 @@ interface ProcessCounts {
   tasksCreated: number;
   jobUpdates: number;
   draftsCreated: number;
+  tagged: number;
   aiUsed: number;
   failures: number;
   processed: number;
@@ -474,6 +478,7 @@ async function processMessage(
     tasksCreated: 0,
     jobUpdates: 0,
     draftsCreated: 0,
+    tagged: 0,
     aiUsed: 0,
     failures: 0,
     processed: 1,
@@ -497,6 +502,9 @@ async function processMessage(
   let cardId: string | null = row.card_id;
   let applicationId: string | null = row.application_id;
   let draftRowId: string | null = row.draft_id;
+  let taskApplied = false;
+  let jobApplied = false;
+  let draftApplied = false;
 
   // 1. Create a task for actionable mail (AUTO, idempotent per message).
   if (triage.taskTitle && !cardId) {
@@ -522,7 +530,10 @@ async function processMessage(
       if (action.ok) {
         const result = action.result as { cardId?: string } | undefined;
         cardId = result?.cardId ?? cardId;
-        if (cardId) counts.tasksCreated += 1;
+        if (cardId) {
+          counts.tasksCreated += 1;
+          taskApplied = true;
+        }
       }
     } catch {
       counts.failures += 1;
@@ -558,6 +569,7 @@ async function processMessage(
         if (action.ok) {
           applicationId = match.applicationId;
           counts.jobUpdates += 1;
+          jobApplied = true;
         }
       } else if (match) {
         applicationId = match.applicationId;
@@ -621,8 +633,44 @@ async function processMessage(
       if (action.ok) {
         const result = action.result as { draftId?: string } | undefined;
         draftRowId = result?.draftId ?? draftRowId;
-        if (draftRowId) counts.draftsCreated += 1;
+        if (draftRowId) {
+          counts.draftsCreated += 1;
+          draftApplied = true;
+        }
       }
+    } catch {
+      counts.failures += 1;
+    }
+  }
+
+  // 4. Local tags (AUTO, ADR-156). This never mutates Gmail; applying Gmail labels would need the
+  // restricted gmail.modify scope and is deliberately not requested.
+  const tags = tagsForTriage(triage, {
+    taskCreated: taskApplied,
+    jobUpdated: jobApplied,
+    draftCreated: draftApplied,
+  });
+  if (tags.length > 0) {
+    try {
+      const action = await runAutoAction(
+        userId,
+        {
+          action: "data.tag",
+          summary: `Tagged email: ${message.subject} (${tags.join(", ")})`.slice(0, 500),
+          payload: { gmailId: message.id, tags },
+          dedupeKey: `gmail:tags:${message.id}`,
+          now: options.now,
+          timeZone: options.timeZone,
+        },
+        async () => {
+          await db
+            .update(gmail_messages)
+            .set({ tags: serializeEmailTags(tags), updated_at: options.now })
+            .where(and(eq(gmail_messages.id, row.id), eq(gmail_messages.user_id, userId)));
+          return { tags };
+        },
+      );
+      if (action.ok) counts.tagged += 1;
     } catch {
       counts.failures += 1;
     }
@@ -638,6 +686,7 @@ async function processMessage(
       card_id: cardId,
       application_id: applicationId,
       draft_id: draftRowId,
+      tags: serializeEmailTags(tags),
       updated_at: options.now,
     })
     .where(and(eq(gmail_messages.id, row.id), eq(gmail_messages.user_id, userId)));
@@ -657,6 +706,7 @@ export async function triageGmailInbox(
     tasksCreated: 0,
     jobUpdates: 0,
     draftsCreated: 0,
+    tagged: 0,
     aiUsed: 0,
     failures: 0,
   };
@@ -705,6 +755,7 @@ export async function triageGmailInbox(
       totals.tasksCreated += counts.tasksCreated;
       totals.jobUpdates += counts.jobUpdates;
       totals.draftsCreated += counts.draftsCreated;
+      totals.tagged += counts.tagged;
       totals.aiUsed += counts.aiUsed;
       totals.failures += counts.failures;
     } catch {
@@ -714,12 +765,20 @@ export async function triageGmailInbox(
   return totals;
 }
 
-/** Read recent triaged messages for the dashboard/tests. */
-export async function listTriagedMessages(userId: string, limit = 20) {
+/**
+ * Read recent triaged messages for the dashboard/tests; optional exact tag filter (ADR-156)
+ * matches the JSON tag value in the local `tags` column. Unknown tags return an empty list.
+ */
+export async function listTriagedMessages(userId: string, limit = 20, tag?: EmailTag) {
+  const filters = [eq(gmail_messages.user_id, userId)];
+  if (tag !== undefined) {
+    if (!isEmailTag(tag)) return [];
+    filters.push(like(gmail_messages.tags, `%"${tag}"%`));
+  }
   return db
     .select()
     .from(gmail_messages)
-    .where(eq(gmail_messages.user_id, userId))
+    .where(and(...filters))
     .orderBy(desc(gmail_messages.received_at))
     .limit(Math.min(limit, 100));
 }

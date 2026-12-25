@@ -228,6 +228,8 @@ export const gmail_messages = sqliteTable(
     body_text: text("body_text").notNull().default(""),
     received_at: integer("received_at", { mode: "timestamp_ms" }).notNull(),
     labels: text("labels").notNull().default("[]"),
+    /** Local LifeOS organisation tags (ADR-156): JSON array; never modifies Gmail messages. */
+    tags: text("tags").notNull().default("[]"),
     /** needs_reply | deadline | job | worth_knowing | skip */
     triage_category: text("triage_category"),
     triage_summary: text("triage_summary"),

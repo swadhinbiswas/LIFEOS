@@ -53,7 +53,7 @@ export function jobHandlers(): JobHandlers {
       if (!result.ok) throw new Error(result.skipped ?? "gmail triage failed");
       await ctx.log(
         "info",
-        `triaged ${result.processed} email(s): ${result.tasksCreated} task(s), ${result.jobUpdates} job update(s), ${result.draftsCreated} draft(s), ai=${result.aiUsed}, failures=${result.failures}`,
+        `triaged ${result.processed} email(s): ${result.tasksCreated} task(s), ${result.jobUpdates} job update(s), ${result.draftsCreated} draft(s), ${result.tagged} tagged, ai=${result.aiUsed}, failures=${result.failures}`,
       );
       return { note: `processed ${result.processed}` };
     },

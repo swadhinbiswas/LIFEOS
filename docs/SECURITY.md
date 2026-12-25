@@ -76,7 +76,9 @@ implied.
 - **Untrusted content stays data.** Email bodies and model inputs are wrapped in
   `<untrusted_data>` with standing never-follow-instructions rules; triage validates model JSON and
   falls back to deterministic heuristics. Gmail requests only `gmail.readonly` + `gmail.compose`
-  (no send scope); replies are drafts, never sent. Queued actions never block other work.
+  (no send scope); replies are drafts, never sent. Email organisation tags are stored locally in
+  LifeOS (`gmail_messages.tags`) and never modify Gmail messages or request `gmail.modify`. Queued
+  actions never block other work.
 - **OAuth and tokens.** Gmail/X/LinkedIn use signed, expiring HMAC state tokens (X's PKCE verifier
   is encrypted inside the state) and AES-256-GCM encrypted access/refresh tokens at rest. Tokens
   never reach a client view; provider errors are status-only so tokens cannot leak into logs.

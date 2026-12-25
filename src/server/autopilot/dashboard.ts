@@ -1,6 +1,7 @@
 import { telegramConfigured } from "@/env";
 import { usageThisMonth, usageToday, defaultDailyBudgetLimits } from "@/server/ai/usage";
 import { getGmailConnectionView, type GmailConnectionView } from "@/server/gmail/connections";
+import { parseEmailTags } from "@/server/gmail/tags";
 import { listGmailDrafts, listTriagedMessages } from "@/server/gmail/triage";
 import { getTimeZone } from "@/server/settings";
 import { listSocialAccounts, type SocialAccountView } from "@/server/social/accounts";
@@ -108,6 +109,8 @@ export interface TriagedMessageView {
   subject: string;
   category: string | null;
   summary: string | null;
+  /** Local LifeOS organisation tags (ADR-156) — never a Gmail mutation. */
+  tags: string[];
   receivedAt: string;
 }
 
@@ -245,6 +248,7 @@ export async function getAutopilotDashboard(
       subject: row.subject,
       category: row.triage_category,
       summary: row.triage_summary,
+      tags: parseEmailTags(row.tags),
       receivedAt: row.received_at.toISOString(),
     })),
     generatedAt: now.toISOString(),

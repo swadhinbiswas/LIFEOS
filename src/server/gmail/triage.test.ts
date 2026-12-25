@@ -226,6 +226,7 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
       tasksCreated: 2,
       jobUpdates: 1,
       draftsCreated: 1,
+      tagged: 4,
       failures: 0,
       aiUsed: 0,
     });
@@ -259,6 +260,7 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
     expect(actions.filter((row) => row.action === "task.create")).toHaveLength(2);
     expect(actions.filter((row) => row.action === "job.pipeline_update")).toHaveLength(1);
     expect(actions.filter((row) => row.action === "draft.create")).toHaveLength(1);
+    expect(actions.filter((row) => row.action === "data.tag")).toHaveLength(4);
     // No send action exists or was recorded.
     expect(actions.some((row) => row.action === "email.send")).toBe(false);
 
@@ -266,6 +268,38 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
     const injectionRow = messages.find((row) => row.gmail_id === "m-injection");
     expect(injectionRow?.triage_category).toBe("worth_knowing");
     expect(injectionRow?.draft_id).toBeNull();
+    // Local tags describe the triage category and the AUTO actions that actually ran.
+    const tagMap = new Map(messages.map((row) => [row.gmail_id, JSON.parse(row.tags) as string[]]));
+    expect(tagMap.get("m-interview")).toEqual([
+      "job",
+      "task-created",
+      "job-updated",
+      "draft-created",
+    ]);
+    expect(tagMap.get("m-deadline")).toEqual(["deadline", "task-created"]);
+    expect(tagMap.get("m-newsletter")).toEqual(["skipped"]);
+    expect(tagMap.get("m-injection")).toEqual(["worth-knowing"]);
+
+    // Exact local tag filtering, scoped to the owner; unknown tags match nothing.
+    const jobTagged = await listTriagedMessages(USER, 20, "job");
+    expect(jobTagged.map((row) => row.gmail_id)).toEqual(["m-interview"]);
+    expect(await listTriagedMessages(USER, 20, "skipped")).toHaveLength(1);
+    expect(await listTriagedMessages(USER, 20, "deadline")).toHaveLength(1);
+    expect(await listTriagedMessages(USER, 20, "ai-triaged")).toHaveLength(0);
+    expect(await listTriagedMessages(USER, 20, "not-a-tag" as never)).toEqual([]);
+
+    // The dashboard read model exposes the local tags without any token/secret fields.
+    const { getAutopilotDashboard } = await import("@/server/autopilot/dashboard");
+    const dashboard = await getAutopilotDashboard(USER, new Date("2026-12-25T10:01:00.000Z"));
+    expect(dashboard.triaged.find((row) => row.subject === "Hello")?.tags).toEqual([
+      "worth-knowing",
+    ]);
+    expect(dashboard.triaged.find((row) => row.subject.includes("Interview"))?.tags).toEqual([
+      "job",
+      "task-created",
+      "job-updated",
+      "draft-created",
+    ]);
 
     // A second pass over the same inbox does nothing: message processed + action dedupe keys.
     const second = await triageGmailInbox(USER, {
@@ -278,7 +312,13 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
       tasksCreated: 0,
       jobUpdates: 0,
       draftsCreated: 0,
+      tagged: 0,
     });
+    const afterSecond = await db
+      .select()
+      .from(autopilot_actions)
+      .where(eq(autopilot_actions.user_id, USER));
+    expect(afterSecond.filter((row) => row.action === "data.tag")).toHaveLength(4);
     expect(transport.drafts).toHaveLength(1);
     expect((await getBoard(USER, board.id)).cards).toHaveLength(payload.cards.length);
   });
@@ -323,6 +363,7 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
       processed: 1,
       jobUpdates: 1,
       draftsCreated: 1,
+      tagged: 1,
       aiUsed: 1,
     });
 
@@ -350,7 +391,16 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
 
     // The stored source shows AI was used; the row is scoped to its owner.
     const rows = await db.select().from(gmail_messages).where(eq(gmail_messages.user_id, USER));
-    expect(rows.find((row) => row.gmail_id === "m-ai")?.triage_category).toBe("job");
+    const aiRow = rows.find((row) => row.gmail_id === "m-ai");
+    expect(aiRow?.triage_category).toBe("job");
+    expect(JSON.parse(aiRow?.tags ?? "[]")).toEqual([
+      "job",
+      "task-created",
+      "job-updated",
+      "draft-created",
+      "ai-triaged",
+    ]);
+    expect(await listTriagedMessages(USER, 20, "ai-triaged")).toHaveLength(1);
   });
 
   it("falls back to heuristics when the model returns malformed JSON, and skips without a connection", async () => {
@@ -372,10 +422,18 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
       modelInfo: { provider: "test", modelId: "mock-v4" },
       now: new Date("2026-12-25T12:05:00.000Z"),
     });
-    expect(result).toMatchObject({ ok: true, processed: 1, tasksCreated: 1, draftsCreated: 1 });
+    expect(result).toMatchObject({
+      ok: true,
+      processed: 1,
+      tasksCreated: 1,
+      draftsCreated: 1,
+      tagged: 1,
+    });
     const rows = await listTriagedMessages(USER);
     const row = rows.find((entry) => entry.gmail_id === "m-bad-json");
     expect(row?.triage_category).toBe("needs_reply");
+    // Malformed AI output fell back to heuristic classification, so it is not tagged ai-triaged.
+    expect(JSON.parse(row?.tags ?? "[]")).toEqual(["needs-reply", "task-created", "draft-created"]);
 
     const other = "01HGMAIL00000000000000000002";
     await db.insert(users).values({

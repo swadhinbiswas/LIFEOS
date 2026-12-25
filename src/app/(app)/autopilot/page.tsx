@@ -168,6 +168,14 @@ export default async function AutopilotPage() {
                       <span className="text-primary">{row.category ?? "unclassified"}</span>
                       <span className="min-w-0 flex-1 truncate">{row.subject}</span>
                     </span>
+                    {row.tags.length > 0 ? (
+                      <span
+                        className="truncate font-mono text-[10px] text-muted-foreground"
+                        data-slot="gmail-tags"
+                      >
+                        {row.tags.join(" · ")}
+                      </span>
+                    ) : null}
                     <span className="truncate text-muted-foreground">
                       {row.from} · {row.summary}
                     </span>

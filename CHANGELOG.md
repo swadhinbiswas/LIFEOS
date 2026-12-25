@@ -38,6 +38,10 @@ this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
   lists); catalog-persisted Command Code wire shape; user-configurable OpenAI/Anthropic-compatible
   custom endpoint with SSRF guard and encrypted key + base URL/shape columns (migration `0029`);
   live model catalog loading in `/settings/ai` with en/bn labels.
+- **Local email tags and sorting (ADR-156)** — `gmail_messages.tags` (migration `0030`) with a
+  fixed triage/action vocabulary, audited AUTO `data.tag` actions idempotent per message, exact tag
+  filtering in `listTriagedMessages`, and tag display on `/autopilot`; Gmail OAuth scopes stay
+  `gmail.readonly` + `gmail.compose` (no message mutation).
 
 ### Security
 

@@ -2,7 +2,7 @@
 
 > Read this first every session. Work on branch `feat/autopilot-24-7`. One small feature at a time;
 > never merge to `master`, never deploy to production, never use real accounts/data.
-> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-152).
+> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-156).
 
 ## Build order
 
@@ -62,6 +62,9 @@
       header; Command Code catalog shape persistence; user-configurable OpenAI/Anthropic-compatible
       custom endpoint with SSRF guard, encrypted key + base URL/shape columns (migration 0029);
       model catalog actions/UI; tests + e2e route coverage.
+- [x] **Local email tags and sorting (ADR-156)** — `gmail_messages.tags` (migration 0030),
+      tag vocabulary + audited `data.tag` AUTO action, service tag filter, dashboard chips;
+      Gmail label write-back deliberately deferred pending explicit `gmail.modify` consent flow.
 
 ## Session log
 
@@ -130,3 +133,22 @@
   are proven against stubbed fetch in tests and the real model catalogs were verified live.
 - Next: user review/merge decision; optional next follow-up remains Gmail label/tag actions
   (deferred to avoid widening OAuth scopes) or real-key smoke tests once keys are available.
+
+### 2026-12-25 — session 4 (complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 3.
+- User asked to do the next task properly. Chose Gmail label/tag follow-up; verified Google's
+  Gmail scope table live (no narrow message-label scope: `gmail.labels` edits definitions only,
+  applying labels needs restricted `gmail.modify`). Recorded ADR-156 before code.
+- Built **local email tags and sorting (ADR-156)**: migration `0030` adds `gmail_messages.tags`;
+  `src/server/gmail/tags.ts` fixed vocabulary + liberal parser; triage records an audited AUTO
+  `data.tag` action per message (deduped by `gmail:tags:<gmailId>`), stores category + applied
+  action tags (+ `ai-triaged` only when AI classification was accepted); `listTriagedMessages`
+  supports exact tag filtering; `/autopilot` shows tags on recent triaged mail. Gmail OAuth scopes
+  remain `gmail.readonly` + `gmail.compose`; no message is mutated in Gmail. Gmail label write-back
+  deferred pending an explicit `gmail.modify` consent flow (ADR-156).
+- Gate green: typecheck, lint, format:check, **813 unit tests (113 files)**, 9/9 evals, build,
+  e2e `autopilot.spec.ts` + `a11y.spec.ts` 5 passed (full axe × six presets).
+- Blocked on owner keys still: real Gmail OAuth smoke test; fake Gmail transport covers triage,
+  tasks, job updates, drafts and tags. Next: user review/merge decision; optional Gmail label
+  write-back requires explicit scope consent.
