@@ -3,20 +3,25 @@
 #   cp .env.selfhost.example .env.selfhost && $EDITOR .env.selfhost
 #   docker compose --env-file .env.selfhost up -d
 #
-# Two variables are required and both live in the env file. Everything else is optional and the app
-# degrades to a documented fallback — see docs/SELF_HOSTING.md, which is the authority on what each
-# optional service buys you and what you lose without it.
+# Four services share one image and one data volume: the web app (`lifeos`), the always-on
+# scheduler loop (`autopilot`), the SQLite backup loop (`backup`), and no external services are
+# required. Everything optional degrades to a documented fallback — see docs/SELF_HOSTING.md.
 #
 # Why the env file rather than a `.env`: `docker compose` reads `.env` for *interpolation* and would
 # silently pick up a developer's local file. A distinct name makes it impossible to run the stack
 # against somebody's Turso database by accident.
 
+x-lifeos-build: &lifeos-build
+  context: .
+  dockerfile: Dockerfile
+
+x-lifeos-image: &lifeos-image
+  build: *lifeos-build
+  image: lifeos:local
+
 services:
   lifeos:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: lifeos:local
+    <<: *lifeos-image
     container_name: lifeos
     restart: unless-stopped
     ports:
@@ -31,7 +36,8 @@ services:
       # (ADR-092). The port here is the *host* port.
       NEXT_PUBLIC_APP_URL: "${LIFEOS_URL:-http://localhost:3000}"
       BETTER_AUTH_URL: "${LIFEOS_URL:-http://localhost:3000}"
-      CRON_SECRET: "${CRON_SECRET:-}"
+      # ADR-146/152: guards /api/cron/* including the autopilot tick the worker calls.
+      CRON_SECRET: "${CRON_SECRET:?set CRON_SECRET in the env file - openssl rand -base64 32}"
       BILLING_ENABLED: "false"
       # Everything below is optional; see .env.example for the full, commented list.
       TURSO_AUTH_TOKEN: "${TURSO_AUTH_TOKEN:-}"
@@ -47,9 +53,29 @@ services:
       ATTACHMENTS_DIR: "${ATTACHMENTS_DIR:-}"
       AI_DEFAULT_PROVIDER: "${AI_DEFAULT_PROVIDER:-}"
       AI_DEFAULT_MODEL: "${AI_DEFAULT_MODEL:-}"
-      # Generate once and keep it: rotating it makes every stored WakaTime key and AI credential
-      # unreadable, and there is no re-encryption path.
+      # Generate once and keep it: rotating it makes every stored WakaTime key, AI credential,
+      # Gmail/social token and webhook secret unreadable, and there is no re-encryption path.
       AI_ENCRYPTION_KEY: "${AI_ENCRYPTION_KEY:-}"
+      TOOL_APPROVAL_SECRET: "${TOOL_APPROVAL_SECRET:-}"
+      # Autopilot (ADR-146…152). Kill switch and daily AI ceilings.
+      AUTOPILOT_KILL_SWITCH: "${AUTOPILOT_KILL_SWITCH:-false}"
+      AUTOPILOT_DAILY_AI_BUDGET_MICROS: "${AUTOPILOT_DAILY_AI_BUDGET_MICROS:-}"
+      AUTOPILOT_DAILY_AI_RUNS: "${AUTOPILOT_DAILY_AI_RUNS:-}"
+      # Telegram (both or neither; absent = outbox mock).
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_WEBHOOK_SECRET: "${TELEGRAM_WEBHOOK_SECRET:-}"
+      TELEGRAM_BOT_USERNAME: "${TELEGRAM_BOT_USERNAME:-}"
+      # Gmail OAuth (official API, readonly + compose).
+      GMAIL_CLIENT_ID: "${GMAIL_CLIENT_ID:-}"
+      GMAIL_CLIENT_SECRET: "${GMAIL_CLIENT_SECRET:-}"
+      GMAIL_REDIRECT_URI: "${GMAIL_REDIRECT_URI:-}"
+      # Social OAuth (official X and LinkedIn APIs).
+      X_CLIENT_ID: "${X_CLIENT_ID:-}"
+      X_CLIENT_SECRET: "${X_CLIENT_SECRET:-}"
+      X_REDIRECT_URI: "${X_REDIRECT_URI:-}"
+      LINKEDIN_CLIENT_ID: "${LINKEDIN_CLIENT_ID:-}"
+      LINKEDIN_CLIENT_SECRET: "${LINKEDIN_CLIENT_SECRET:-}"
+      LINKEDIN_REDIRECT_URI: "${LINKEDIN_REDIRECT_URI:-}"
     volumes:
       # The named volume is the whole point. A SQLite file on an anonymous layer is deleted with the
       # container, which is a very quiet way to lose a year of habit history.
@@ -69,5 +95,67 @@ services:
       retries: 3
       start_period: 40s
 
+  # Always-on scheduler loop (ADR-146/152): calls /api/cron/autopilot with CRON_SECRET. The tick is
+  # idempotent, so restarting this service or pointing an external cron at the same route is safe.
+  autopilot:
+    <<: *lifeos-image
+    container_name: lifeos-autopilot
+    restart: unless-stopped
+    depends_on:
+      lifeos:
+        condition: service_healthy
+    environment:
+      AUTOPILOT_APP_URL: "http://lifeos:3000"
+      CRON_SECRET: "${CRON_SECRET:?set CRON_SECRET in the env file - openssl rand -base64 32}"
+      AUTOPILOT_TICK_SECONDS: "${AUTOPILOT_TICK_SECONDS:-60}"
+      AUTOPILOT_HEARTBEAT_FILE: "/tmp/autopilot-worker-health"
+    command: ["node", "scripts/autopilot-worker.mjs"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const fs=require('fs');const f=process.env.AUTOPILOT_HEARTBEAT_FILE;const max=(Number(process.env.AUTOPILOT_TICK_SECONDS||60)*3+30)*1000;process.exit(fs.existsSync(f)&&Date.now()-fs.statSync(f).mtimeMs<max?0:1)",
+        ]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # Local SQLite snapshots + attachments copy (ADR-152), pruned by BACKUP_KEEP_DAYS. Remote Turso
+  # databases are skipped honestly; use the provider's own backup tooling there.
+  backup:
+    <<: *lifeos-image
+    container_name: lifeos-backup
+    restart: unless-stopped
+    depends_on:
+      lifeos:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "file:/data/lifeos.db"
+      BACKUP_DIR: "/backups"
+      BACKUP_INTERVAL_SECONDS: "${BACKUP_INTERVAL_SECONDS:-86400}"
+      BACKUP_KEEP_DAYS: "${BACKUP_KEEP_DAYS:-7}"
+      ATTACHMENTS_DIR: "${ATTACHMENTS_DIR:-/data/attachments}"
+      BACKUP_HEARTBEAT_FILE: "/tmp/lifeos-backup-health"
+    command: ["node", "scripts/backup.mjs"]
+    volumes:
+      - lifeos-data:/data
+      - lifeos-backups:/backups
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const fs=require('fs');const f=process.env.BACKUP_HEARTBEAT_FILE;const max=(Number(process.env.BACKUP_INTERVAL_SECONDS||86400)*2+3600)*1000;process.exit(fs.existsSync(f)&&Date.now()-fs.statSync(f).mtimeMs<max?0:1)",
+        ]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
 volumes:
   lifeos-data:
+  lifeos-backups:

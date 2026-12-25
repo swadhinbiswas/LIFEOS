@@ -66,6 +66,29 @@ implied.
 - Incoming Dodo webhooks verify the Standard Webhooks signature over the **raw** body and dedupe on
   the `webhook-id`, so a replay is a no-op (ADR-081).
 
+## Autopilot (ADR-146…152)
+
+- **Every autonomous side effect passes the policy engine.** Unknown actions fail closed to the
+  approval queue; auto actions are limited to read/sort/tag/summarize/create-update tasks/remind/
+  draft; sends and publishes run automatically only for allowlisted templates and recipients or
+  accounts within daily caps; payments, deletion, new recipients, job applications, legal/sensitive
+  messages and account/password changes always queue for the user's explicit decision.
+- **Untrusted content stays data.** Email bodies and model inputs are wrapped in
+  `<untrusted_data>` with standing never-follow-instructions rules; triage validates model JSON and
+  falls back to deterministic heuristics. Gmail requests only `gmail.readonly` + `gmail.compose`
+  (no send scope); replies are drafts, never sent. Queued actions never block other work.
+- **OAuth and tokens.** Gmail/X/LinkedIn use signed, expiring HMAC state tokens (X's PKCE verifier
+  is encrypted inside the state) and AES-256-GCM encrypted access/refresh tokens at rest. Tokens
+  never reach a client view; provider errors are status-only so tokens cannot leak into logs.
+- **Telegram webhook** is hidden when unconfigured, verifies the secret-token header in constant
+  time, and accepts only `/start <code>` (one-time, 10-minute, single-use) and `/stop`; all other
+  message text is ignored.
+- **Daily AI ceiling and kill switches.** `usageToday`/`withinDailyBudget` cap copilot and autopilot
+  runs and cost micros per local day; a per-user kill switch (`/autopilot`) and operator
+  `AUTOPILOT_KILL_SWITCH` stop scheduling and cancel queued jobs before handlers run.
+- **SSRF surface:** the only user-supplied URLs are outgoing webhooks, already guarded by ADR-135;
+  Gmail, Telegram, X and LinkedIn clients call fixed official API hosts only.
+
 ## Rate limits and abuse controls
 
 - Sliding-window limits per API key and per IP on REST/MCP; auth endpoints have their own limits;
@@ -93,8 +116,8 @@ implied.
 1. ~~Webhook secrets are not encrypted at rest~~ — **closed**: encrypted with the ADR-074 helper.
 2. ~~No CSP~~ — **closed**: a conservative CSP (same-origin, `form-action 'self'`,
    `frame-ancestors 'none'`, no objects) ships from `next.config.ts`.
-3. **SSRF surface is small** (no URL fetching feature yet); when the job clipper or link previews
-   land, block private ranges and metadata endpoints.
+3. ~~**SSRF surface is small**~~ — **closed** for webhooks by ADR-135; autopilot provider clients
+   call fixed official API hosts only and no feature accepts a user URL to fetch.
 4. **TOTP 2FA and passkeys** are planned, not shipped.
 5. **1 moderate `pnpm audit` advisory** in a dev-only chain (`drizzle-kit → @esbuild-kit → esbuild`
    ≤ 0.24.2); it affects esbuild's dev-server request handling, not our request path. Track the

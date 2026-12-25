@@ -25,6 +25,8 @@
     "db:migrate": "tsx src/server/db/migrate-cli.ts",
     "db:studio": "drizzle-kit studio",
     "cli": "tsx src/cli/index.ts",
+    "worker": "node scripts/autopilot-worker.mjs",
+    "backup": "node scripts/backup.mjs",
     "load": "node scripts/load.mjs",
     "lighthouse": "pnpm dlx @lhci/cli autorun",
     "prepare": "husky"

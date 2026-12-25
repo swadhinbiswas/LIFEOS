@@ -7,7 +7,8 @@ external dependency degrades to a documented fallback.
 
 - Node 24, pnpm 9.15
 - A libSQL database: a file (`file:.data/lifeos.db`) for a single box, or Turso for a hosted setup
-- Optional: Upstash (rate limits), Resend (email), an AI provider key, Dodo (billing, test mode)
+- Optional: Upstash (rate limits), Resend (email), an AI provider key, Dodo (billing, test mode),
+  Telegram bot / Gmail OAuth / X / LinkedIn OAuth (autopilot integrations)
 
 ## Quickstart
 
@@ -55,7 +56,9 @@ Resend pair + `EMAIL_FROM`, OAuth pairs, `BILLING_ENABLED` + Dodo keys, `CRON_SE
 (`AI_ENCRYPTION_KEY`, `TOOL_APPROVAL_SECRET`, `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/
 `GOOGLE_GENERATIVE_AI_API_KEY`/`OPENROUTER_API_KEY`/`COMMANDCODE_API_KEY`/`AI_COMPATIBLE_BASE_URL`,
 `AI_DEFAULT_PROVIDER`,
-`AI_DEFAULT_MODEL`, `AI_SCRIPTED`).
+`AI_DEFAULT_MODEL`, `AI_SCRIPTED`), and the autopilot keys (`AUTOPILOT_KILL_SWITCH`,
+`AUTOPILOT_DAILY_AI_RUNS`, `AUTOPILOT_DAILY_AI_BUDGET_MICROS`, Telegram pair, Gmail pair, X pair,
+LinkedIn pair, `BACKUP_*`).
 
 If you serve the app on a host that differs from `NEXT_PUBLIC_APP_URL` (a second domain, a tunnel, a
 reverse proxy), list those origins in `TRUSTED_ORIGINS` (comma-separated) or sign-in returns
@@ -123,11 +126,18 @@ $EDITOR .env.selfhost          # set BETTER_AUTH_SECRET at minimum
 docker compose --env-file .env.selfhost up -d
 ```
 
+Three services share one image and the named data volume: the web app (`lifeos`), the always-on
+autopilot scheduler loop (`autopilot`), and the SQLite/attachments backup loop (`backup`). The
+`autopilot` service calls `/api/cron/autopilot` every `AUTOPILOT_TICK_SECONDS` and has a heartbeat
+healthcheck; the `backup` service writes consistent `VACUUM INTO` snapshots plus attachments to the
+`lifeos-backups` volume every `BACKUP_INTERVAL_SECONDS` and keeps `BACKUP_KEEP_DAYS` days.
+
 Two things it does that the raw `docker run` above does not. The volume is **named**, not anonymous,
 so `docker compose down` keeps the database — an anonymous layer is deleted with the container,
 which is a very quiet way to lose a year of habit history. And there is a health check against
 `/api/health`, so `depends_on: condition: service_healthy` and an orchestrator's readiness probe both
-have something real to ask.
+have something real to ask. `CRON_SECRET` is required in the env file because the worker and every
+scheduled route need it; `openssl rand -base64 32`.
 
 `NEXT_PUBLIC_APP_URL` and `LIFEOS_PORT` must agree, or sign-in returns `403 INVALID_ORIGIN`
 (ADR-092). Change the host port in `LIFEOS_PORT` and the URL to match.
@@ -147,20 +157,47 @@ for a self-hosted box:
 
 ## Scheduled work
 
-Three `CRON_SECRET`-guarded routes expect a scheduler (Vercel Cron, QStash, or plain cron):
+Five `CRON_SECRET`-guarded routes expect a scheduler (Vercel Cron, QStash, plain cron, or the Docker
+`autopilot` worker which calls the first one on an interval):
 
-| Route                 | Recommended cadence  | What it does                                       |
-| --------------------- | -------------------- | -------------------------------------------------- |
-| `/api/cron/webhooks`  | every 5 minutes      | Retries due webhook deliveries                     |
-| `/api/cron/activity`  | hourly (`0 * * * *`) | Refreshes each WakaTime connection, at most hourly |
-| `/api/cron/proactive` | daily (review Fri)   | Generates opted-in AI briefs/reviews               |
-| `/api/cron/purge`     | daily                | Purges accounts past their deletion grace          |
+| Route                 | Recommended cadence  | What it does                                                                      |
+| --------------------- | -------------------- | --------------------------------------------------------------------------------- |
+| `/api/cron/autopilot` | every minute         | Autopilot tick: enqueues due digests/triage/social and runs due jobs with retries |
+| `/api/cron/webhooks`  | every 5 minutes      | Retries due webhook deliveries                                                    |
+| `/api/cron/activity`  | hourly (`0 * * * *`) | Refreshes each WakaTime connection, at most hourly                                |
+| `/api/cron/proactive` | daily (review Fri)   | Generates opted-in AI briefs/reviews                                              |
+| `/api/cron/purge`     | daily                | Purges accounts past their deletion grace                                         |
+
+`/api/cron/autopilot` is idempotent: schedules dedupe by user + local day/time bucket, jobs dedupe by
+key, and claims are atomic. The Docker worker (`pnpm worker`) is the default always-on driver; an
+external cron can call the same route safely. `AUTOPILOT_KILL_SWITCH=true` is the operator emergency
+stop; the per-user kill switch is on `/autopilot`.
 
 `/api/cron/activity` throttles **per account** against `last_synced_at`, so calling it more often
-than hourly costs nothing extra (ADR-129). It is the only one of the four that is optional in
-practice: without it, a WakaTime connection is refreshed by the button on `/settings/activity`.
+than hourly costs nothing extra (ADR-129). It is optional in practice: without it, a WakaTime
+connection is refreshed by the button on `/settings/activity`.
 
 Call them with `Authorization: Bearer $CRON_SECRET`; without the secret the routes return 404.
+
+### Autopilot integrations (ADR-148…150)
+
+- **Telegram:** set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` together, point the bot
+  webhook at `/api/webhooks/telegram` with the same `secret_token`, and optionally set
+  `TELEGRAM_BOT_USERNAME` for t.me link deep links. On `/autopilot`, generate a one-time code and
+  send `/start <code>` to the bot. Without the pair, generated digests/reminders are written to
+  `.data/telegram-outbox` as a documented mock.
+- **Gmail:** set `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, optional `GMAIL_REDIRECT_URI`. Request
+  only `gmail.readonly` + `gmail.compose`; LifeOS creates drafts and never sends mail. Without the
+  pair the connect button is hidden and manual triage reports "not configured".
+- **X / LinkedIn:** set the provider client id/secret pair and optional redirect URI. Only official
+  APIs are called; publishing is policy-gated and allowlisted templates/accounts can auto-publish
+  within the daily cap, with a delete-based undo window.
+- **AI:** the autopilot runs deterministically without an AI key (rules-based triage, template
+  drafts, real-count digests). A configured provider (BYO or platform key) enriches Gmail triage and
+  drafts; daily limits apply to both the copilot and autopilot.
+
+The local outbox files contain no secrets or tokens; `AI_ENCRYPTION_KEY` protects stored Gmail and
+social OAuth tokens at rest, so rotating it requires reconnecting those integrations.
 
 ## Demo data
 
@@ -170,6 +207,20 @@ with a month of invented tasks, focus sessions and habit logs is showing you dat
 
 ## Health and backups
 
-- `GET /api/health` reports the process and database state for liveness/readiness probes.
-- Back up the SQLite file (or use Turso point-in-time recovery); the logical backup is the full JSON
-  export each user can take from `/settings/data`, plus a nightly copy of the database file.
+- `GET /api/health` reports the process, database state and migration drift for liveness/readiness
+  probes. The compose `lifeos`, `autopilot` and `backup` services each have a heartbeat/healthcheck
+  and `restart: unless-stopped`.
+- The compose `backup` service (`pnpm backup` locally) runs `scripts/backup.mjs`: it snapshots a
+  local `file:` database with `VACUUM INTO` (consistent while the app is writing, unlike copying a
+  live WAL file), copies `ATTACHMENTS_DIR`, writes a manifest, and prunes snapshots older than
+  `BACKUP_KEEP_DAYS` (default 7). Snapshots live in the named `lifeos-backups` volume, one level
+  above `/backups`.
+- **Restore (file database):** stop the stack (`docker compose --env-file .env.selfhost down`),
+  locate the `lifeos-backups` and `lifeos-data` volumes on the host (or copy files out with a
+  throwaway container), keep the current files as a safety copy, copy the chosen `lifeos-*.db`
+  snapshot over `lifeos.db` (removing stale `-wal`/`-shm` sidecars from the old file) and restore the
+  matching `attachments-*` directory, then `up -d` again. Verify with `GET /api/health`.
+- **Remote Turso:** the backup script deliberately logs that remote databases are skipped and
+  writes only a heartbeat; use Turso's point-in-time recovery/backups. The logical export each user
+  can take from `/settings/data` remains available in every deployment.
+- Secrets are never included in backups; keep `.env`/`.env.selfhost` in your own secret store.

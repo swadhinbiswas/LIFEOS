@@ -7,6 +7,10 @@ learning — keyboard-first, in a terminal-styled web app.
 Your data is reachable through a REST API, an MCP server and webhooks, and an AI copilot acts on it
 through the same tool layer — proposing every write for your approval.
 
+An always-on autopilot (`/autopilot`, ADR-146…152) adds a SQLite-backed job queue/scheduler, a
+fail-closed policy engine with an approval queue, Gmail triage/drafts, Telegram morning briefs and
+evening reviews, policy-gated social scheduling, and a kill switch.
+
 ## Quickstart
 
 ```bash

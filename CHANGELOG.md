@@ -3,6 +3,39 @@
 All notable changes to LifeOS. The format follows [Keep a Changelog](https://keepachangelog.com/);
 this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
 
+## [Unreleased] — autopilot (24/7)
+
+### Added
+
+- **Job queue and scheduler (ADR-146)** — SQLite-backed `autopilot_jobs` / `autopilot_job_logs`,
+  unique dedupe keys, atomic claims, exponential retries, stale-lock reclaim, idempotent scheduler
+  tick at `GET /api/cron/autopilot` and a Docker worker loop (`scripts/autopilot-worker.mjs`).
+- **Policy engine and approval queue (ADR-147)** — pure AUTO / AUTO-WITH-LIMITS / QUEUE
+  classification with allowlists, daily caps and undo windows; unknown actions fail closed; queued
+  actions wait in `autopilot_actions` without blocking other work.
+- **Gmail (ADR-148)** — official Gmail API OAuth with only `gmail.readonly` + `gmail.compose`,
+  encrypted tokens, signed state, deterministic triage with optional AI enrichment on wrapped
+  untrusted content, auto task creation, matched job-pipeline stage updates and reply drafts (never
+  sent).
+- **Telegram, briefs and reminders (ADR-149)** — one-time-code webhook linking with a verified
+  secret header, file-outbox mock when unconfigured, real-data morning brief and evening review,
+  reminder push through the notification sweep, all deduped per local day/reminder.
+- **Social (ADR-150)** — drafts and schedules for X and LinkedIn through their official APIs only,
+  policy-gated publishing with per-day caps, approval-queue execution, provider failure retry and a
+  delete-based undo window.
+- **`/autopilot` dashboard (ADR-151)** — kill switch (per-user + `AUTOPILOT_KILL_SWITCH`), approval
+  queue, activity log, errors, AI usage/cost with daily limits, connection status, social composer,
+  recent triage/drafts and policy settings; translated in en/bn.
+- **Docker (ADR-152)** — compose `autopilot` worker and `backup` sidecar with heartbeat health
+  checks, `restart: unless-stopped`, consistent `VACUUM INTO` snapshots + attachments copy and
+  retention in a named `lifeos-backups` volume; docs in `docs/SELF_HOSTING.md`.
+
+### Security
+
+- Autopilot OAuth tokens encrypted at rest; Gmail read/draft scopes only; signed expiring OAuth
+  state with encrypted PKCE verifier; Telegram webhook secret checked in constant time; email text
+  wrapped as untrusted data; daily AI run/cost ceilings for copilot and autopilot.
+
 ## [0.1.0] — 2026-09-25
 
 The first complete build: the product, the open data surfaces, the AI copilot, billing-ready
