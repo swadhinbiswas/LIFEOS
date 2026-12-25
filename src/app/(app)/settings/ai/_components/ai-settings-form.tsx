@@ -7,8 +7,14 @@ import { useState } from "react";
 import { TuiCheckbox } from "@/components/tui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import {
+  AI_PROVIDER_META,
+  AI_PROVIDERS,
+  type AiProvider,
+  type AiWireShape,
+} from "@/config/ai-providers";
 import type { CredentialSummary } from "@/server/ai/credentials";
-import { AI_PROVIDERS, type AiPrefs, type AiProvider } from "@/server/ai/prefs";
+import type { AiPrefs } from "@/server/ai/prefs";
 import { AUTO_APPROVABLE_TOOLS } from "@/server/ai/tools/catalog";
 import type { UsageSummary } from "@/server/ai/usage";
 import { controlField } from "@/components/tui/controls";
@@ -17,17 +23,14 @@ import {
   saveAiPrefsAction,
   saveCredentialAction,
   testAiConnectionAction,
-  listCommandCodeModelsAction,
+  listProviderModelsAction,
 } from "@/server/ai/actions";
 
-const PROVIDER_LABELS: Record<AiProvider, string> = {
-  openai: "OpenAI",
-  anthropic: "Anthropic",
-  google: "Google",
-  openrouter: "OpenRouter",
-  commandcode: "Command Code",
-  compatible: "Ollama / OpenAI-compatible",
-};
+interface CatalogEntry {
+  id: string;
+  label?: string;
+  shape?: AiWireShape;
+}
 
 export function AiSettingsForm({
   prefs,
@@ -54,9 +57,20 @@ export function AiSettingsForm({
   const [error, setError] = useState("");
   const [testStatus, setTestStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [catalog, setCatalog] = useState<Array<{ id: string; shape: string }>>([]);
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [catalogNote, setCatalogNote] = useState("");
+  const [selectedShape, setSelectedShape] = useState<AiWireShape | "">(
+    prefs.provider === "commandcode" &&
+      prefs.modelShape &&
+      prefs.modelShape.model === (prefs.model ?? "")
+      ? prefs.modelShape.shape
+      : "",
+  );
+  const initialCustom = credentials.find((credential) => credential.provider === "compatible");
+  const [baseUrl, setBaseUrl] = useState(initialCustom?.baseUrl ?? "");
+  const [customShape, setCustomShape] = useState<AiWireShape>(initialCustom?.apiShape ?? "openai");
 
+  const meta = AI_PROVIDER_META[provider];
   const stored = credentials.find((credential) => credential.provider === provider);
 
   const run = async (call: () => Promise<{ ok: boolean; message?: string }>, done: string) => {
@@ -73,6 +87,26 @@ export function AiSettingsForm({
     router.refresh();
   };
 
+  const changeProvider = (next: AiProvider) => {
+    setProvider(next);
+    setCatalog([]);
+    setCatalogNote("");
+    setSelectedShape("");
+    if (next === "compatible") {
+      const compatible = credentials.find((credential) => credential.provider === "compatible");
+      setBaseUrl(compatible?.baseUrl ?? "");
+      setCustomShape(compatible?.apiShape ?? "openai");
+    }
+  };
+
+  const changeModel = (value: string) => {
+    setModel(value);
+    if (provider === "commandcode") {
+      const entry = catalog.find((candidate) => candidate.id === value.trim());
+      setSelectedShape(entry?.shape ?? "");
+    }
+  };
+
   const saveKey = () =>
     run(
       () =>
@@ -80,6 +114,8 @@ export function AiSettingsForm({
           provider,
           key: key.trim(),
           ...(model.trim() ? { model: model.trim() } : {}),
+          ...(provider === "compatible" ? { baseUrl: baseUrl.trim(), apiShape: customShape } : {}),
+          ...(provider === "commandcode" && selectedShape ? { apiShape: selectedShape } : {}),
         }),
       t("saved"),
     ).then(() => setKey(""));
@@ -92,6 +128,9 @@ export function AiSettingsForm({
         saveAiPrefsAction({
           provider,
           ...(model.trim() ? { model: model.trim() } : {}),
+          ...(provider === "commandcode" && selectedShape && model.trim()
+            ? { modelShape: { model: model.trim(), shape: selectedShape } }
+            : {}),
           autoApprove,
           memoryEnabled,
           morningBrief,
@@ -101,12 +140,12 @@ export function AiSettingsForm({
       t("saved"),
     );
 
-  // Their catalog is the only trustworthy model list (ADR-134), so it is read on request rather
-  // than typed here. A failure is a note, not an error state: the model field stays a free-text box,
-  // because a model this page has never heard of is still a model the user can call.
+  // Each provider's own catalog is the only trustworthy model list (ADR-134/154/155), so it is
+  // read on request rather than typed here. A failure is a note, not an error state: the model
+  // field stays a free-text box, because a model this page has never heard of is still callable.
   const loadCatalog = async () => {
     setBusy(true);
-    const result = await listCommandCodeModelsAction();
+    const result = await listProviderModelsAction({ provider });
     setBusy(false);
     if (!result.ok || !result.models) {
       setCatalog([]);
@@ -119,6 +158,10 @@ export function AiSettingsForm({
         ? t("catalogNone")
         : t("catalogCount", { count: result.models.length }),
     );
+    if (provider === "commandcode") {
+      const entry = result.models.find((candidate) => candidate.id === model.trim());
+      setSelectedShape(entry?.shape ?? "");
+    }
   };
 
   return (
@@ -139,12 +182,12 @@ export function AiSettingsForm({
           <select
             id="ai-provider"
             value={provider}
-            onChange={(event) => setProvider(event.target.value as AiProvider)}
+            onChange={(event) => changeProvider(event.target.value as AiProvider)}
             className={controlField}
           >
             {AI_PROVIDERS.map((candidate) => (
               <option key={candidate} value={candidate}>
-                {PROVIDER_LABELS[candidate]}
+                {AI_PROVIDER_META[candidate].label}
               </option>
             ))}
           </select>
@@ -154,26 +197,28 @@ export function AiSettingsForm({
           <input
             id="ai-model"
             value={model}
-            onChange={(event) => setModel(event.target.value)}
+            onChange={(event) => changeModel(event.target.value)}
             placeholder={t("modelPlaceholder")}
             // The list is a suggestion, never a limit: it stays a text input so a model released
             // after this page loaded can still be typed.
-            list={
-              provider === "commandcode" && catalog.length > 0 ? "commandcode-models" : undefined
-            }
+            list={meta.catalog && catalog.length > 0 ? "provider-models" : undefined}
             className={`${controlField} w-56`}
           />
-          {provider === "commandcode" && catalog.length > 0 ? (
-            <datalist id="commandcode-models">
+          {meta.catalog && catalog.length > 0 ? (
+            <datalist id="provider-models">
               {catalog.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {entry.shape === "anthropic" ? t("shapeMessages") : t("shapeChat")}
+                  {entry.shape === "anthropic"
+                    ? t("shapeMessages")
+                    : entry.shape === "openai"
+                      ? t("shapeChat")
+                      : (entry.label ?? entry.id)}
                 </option>
               ))}
             </datalist>
           ) : null}
         </div>
-        {provider === "commandcode" ? (
+        {meta.catalog ? (
           <div className="flex flex-col gap-1">
             <span className="font-mono text-[10px] text-muted-foreground" id="catalog-label">
               {catalogNote || t("catalogHint")}
@@ -191,6 +236,41 @@ export function AiSettingsForm({
           </div>
         ) : null}
       </div>
+
+      {provider === "compatible" ? (
+        <div
+          className="flex flex-col gap-2 border-t border-border pt-3"
+          data-slot="custom-endpoint"
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="ai-base-url">{t("baseUrl")}</Label>
+              <input
+                id="ai-base-url"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                placeholder={t("baseUrlPlaceholder")}
+                className={`${controlField} w-72`}
+                autoComplete="off"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="ai-api-shape">{t("apiShape")}</Label>
+              <select
+                id="ai-api-shape"
+                value={customShape}
+                onChange={(event) => setCustomShape(event.target.value as AiWireShape)}
+                className={controlField}
+              >
+                <option value="openai">{t("apiShapeOpenai")}</option>
+                <option value="anthropic">{t("apiShapeAnthropic")}</option>
+              </select>
+            </div>
+          </div>
+          <p className="font-mono text-[10px] text-muted-foreground">{t("baseUrlHint")}</p>
+          <p className="font-mono text-[10px] text-muted-foreground">{t("apiShapeHint")}</p>
+        </div>
+      ) : null}
 
       {provider === "commandcode" ? (
         <div className="flex flex-col gap-1 border-t border-border pt-3">

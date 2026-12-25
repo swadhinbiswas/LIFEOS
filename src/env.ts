@@ -85,9 +85,19 @@ const envSchema = z
     OPENROUTER_API_KEY: z.string().min(1).optional(),
     /** Command Code Provider API. Optional: one key in front of Claude, GPT, Gemini and open models. */
     COMMANDCODE_API_KEY: z.string().min(1).optional(),
+    /** OpenCode Console pay-as-you-go key (ADR-154). */
+    OPENCODE_API_KEY: z.string().min(1).optional(),
+    /** OpenCode Go subscription key (falls back to OPENCODE_API_KEY when absent). */
+    OPENCODE_GO_API_KEY: z.string().min(1).optional(),
     // Ollama or any OpenAI-compatible endpoint (ADR-075).
     AI_COMPATIBLE_BASE_URL: z.url().optional(),
     AI_COMPATIBLE_API_KEY: z.string().min(1).optional(),
+    // ADR-155: user-supplied custom provider base URLs reuse the webhook SSRF guard. Private
+    // addresses stay blocked unless an operator explicitly opts in for local endpoints.
+    AI_ALLOW_PRIVATE_PROVIDER_URLS: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
     AI_DEFAULT_PROVIDER: z.string().min(1).optional(),
     AI_DEFAULT_MODEL: z.string().min(1).optional(),
     // --- Billing (ADR-013/080/081): all optional; billing UI stays hidden unless enabled + keyed ---
@@ -203,6 +213,8 @@ export const billingEnabled = env.BILLING_ENABLED;
 export const aiScripted = env.AI_SCRIPTED;
 /** ADR-135 — the webhook SSRF guard, downgradable for a developer's own machine and the suite. */
 export const webhookAllowPrivateTargets = env.WEBHOOK_ALLOW_PRIVATE_TARGETS;
+/** ADR-155 — allow user-configured provider base URLs to target loopback/private hosts (dev opt-in). */
+export const aiAllowPrivateProviderUrls = env.AI_ALLOW_PRIVATE_PROVIDER_URLS;
 /** ADR-074 — at-rest encryption is usable (real key, or the documented dev/test fallback). */
 export const hasAiEncryption =
   Boolean(env.AI_ENCRYPTION_KEY) || process.env.NODE_ENV !== "production";

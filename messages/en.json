@@ -1250,7 +1250,7 @@
       "fridayReview": "Friday review draft",
       "loadModels": "Load available models",
       "loading": "Loading…",
-      "catalogHint": "Command Code's catalog is the only reliable list — load it instead of typing from memory.",
+      "catalogHint": "Load the provider's live model catalog instead of typing from memory.",
       "catalogCount": "{count} models available from your key.",
       "catalogNone": "Could not read the model list. You can still type a model id.",
       "shapeMessages": "Anthropic /v1/messages only",
@@ -1276,7 +1276,14 @@
       "testConnection": "test connection",
       "testing": "testing…",
       "testOk": "connected: {provider} / {model}",
-      "testFailed": "connection failed: {message}"
+      "testFailed": "connection failed: {message}",
+      "baseUrl": "Base URL",
+      "baseUrlPlaceholder": "https://llm.example.com/v1",
+      "baseUrlHint": "Custom endpoint base URL including /v1. Leave empty to use the server's AI_COMPATIBLE_BASE_URL. Private/loopback hosts are blocked unless the operator opts in.",
+      "apiShape": "API shape",
+      "apiShapeOpenai": "OpenAI-compatible (/chat/completions)",
+      "apiShapeAnthropic": "Anthropic-compatible (/messages)",
+      "apiShapeHint": "Pick Chat Completions or Anthropic Messages — whichever your gateway implements."
     },
     "Billing": {
       "title": "Billing",

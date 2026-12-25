@@ -57,6 +57,11 @@
       en/bn translations and `digest-narration.test.ts` + e2e persistence check.
 - [x] External-cron example for non-Docker hosts — documented in `docs/SELF_HOSTING.md`
       (secret-safe `/etc/cron.d` example plus local `pnpm backup` cron note).
+- [x] **AI provider registry, OpenCode/OpenCode Go and custom endpoints (ADR-154/155)** —
+      registry-driven providers/catalogs; OpenCode PAYG + Go official endpoints with session
+      header; Command Code catalog shape persistence; user-configurable OpenAI/Anthropic-compatible
+      custom endpoint with SSRF guard, encrypted key + base URL/shape columns (migration 0029);
+      model catalog actions/UI; tests + e2e route coverage.
 
 ## Session log
 
@@ -100,3 +105,28 @@
 - Blocked on owner keys still: real Gmail/X/LinkedIn/Telegram OAuth smoke tests (fake transports and
   Telegram mock outbox cover the paths). Next: user review/merge decision; optional next follow-up
   remains Gmail label/tag actions, deliberately deferred to avoid widening OAuth scopes.
+
+### 2026-12-25 — session 3 (complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 2.
+- User direction: use real AI provider endpoints (OpenCode, Command Code, similar gateways) and
+  make it possible to add any provider. Researched official OpenCode docs live (Console/Go base
+  URLs, inference model lists, session header) and Command Code's existing catalog behavior.
+- Built **provider registry + OpenCode/OpenCode Go (ADR-154)**: pure `src/config/ai-providers.ts`
+  metadata drives labels, platform-key env lookup and wire family; `src/server/ai/opencode.ts`
+  uses the verified `https://opencode.ai/inference[/go]/openai/v1/chat/completions` endpoint with
+  `x-opencode-session` stable hash; live model lists from `/inference[/go]/v1/models`; Command Code
+  catalog shape persisted in `ai_prefs.modelShape` / `ai_credentials.api_shape` and preferred over
+  the naming heuristic.
+- Built **custom compatible endpoints + catalogs (ADR-155)**: migration `0029` adds
+  `ai_credentials.base_url` / `api_shape`; `compatible` supports user-saved base URL + OpenAI or
+  Anthropic wire shape with save-time + request-time SSRF guard (`AI_ALLOW_PRIVATE_PROVIDER_URLS`
+  opt-in); `fetchProviderCatalog` covers Command Code, OpenCode, OpenCode Go and custom `/models`;
+  `/settings/ai` loads live catalogs and shows custom fields, en/bn labels; `.env.example`,
+  self-host example, compose and docs updated.
+- Gate green: typecheck, lint, format:check, **810 unit tests (112 files)**, 9/9 evals, build,
+  e2e `ai-settings.spec.ts` 5 passed + `a11y.spec.ts` 4 passed; `docker compose config` valid.
+- Blocked on owner keys still: live calls to real provider keys are not made here; all endpoints
+  are proven against stubbed fetch in tests and the real model catalogs were verified live.
+- Next: user review/merge decision; optional next follow-up remains Gmail label/tag actions
+  (deferred to avoid widening OAuth scopes) or real-key smoke tests once keys are available.

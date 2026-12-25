@@ -204,6 +204,13 @@
       "when": 1798212416397,
       "tag": "0028_autopilot_ai_narration",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798213523315,
+      "tag": "0029_ai_provider_endpoints",
+      "breakpoints": true
     }
   ]
 }

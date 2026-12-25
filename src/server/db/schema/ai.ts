@@ -30,7 +30,7 @@ export const ai_credentials = sqliteTable(
     user_id: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    /** openai | anthropic | google | openrouter | commandcode | compatible */
+    /** openai | anthropic | google | openrouter | commandcode | opencode | opencode-go | compatible */
     provider: text("provider").notNull(),
     /** iv.tag.ciphertext, base64 (ADR-074). */
     secret_encrypted: text("secret_encrypted").notNull(),
@@ -38,6 +38,10 @@ export const ai_credentials = sqliteTable(
     hint: text("hint").notNull(),
     /** Optional per-credential model override. */
     model: text("model"),
+    /** Custom endpoint base URL for `compatible` (ADR-155); null = operator env fallback. */
+    base_url: text("base_url"),
+    /** Wire shape `openai` | `anthropic` for custom endpoints and catalog-chosen Command Code models. */
+    api_shape: text("api_shape"),
     ...timestamps(),
   },
   (t) => [

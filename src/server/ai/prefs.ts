@@ -1,30 +1,33 @@
 import { z } from "zod";
 
+import { AI_PROVIDERS, type AiProvider } from "@/config/ai-providers";
 import { AUTO_APPROVABLE_TOOLS } from "./tools/catalog";
+
+export { AI_PROVIDERS, type AiProvider };
 
 /**
  * AI preferences (spec §8, ADR-073): the non-secret half of the copilot settings, stored as JSON
  * in `user_settings.ai_prefs`. The provider **key** never lives here — it is encrypted in
- * `ai_credentials` (ADR-074).
+ * `ai_credentials` (ADR-074). Provider metadata lives in the pure ADR-154 registry.
  */
-
-export const AI_PROVIDERS = [
-  "openai",
-  "anthropic",
-  "google",
-  "openrouter",
-  /** Command Code's Provider API: every top model behind one OpenAI- and Anthropic-shaped endpoint. */
-  "commandcode",
-  "compatible",
-] as const;
-export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 const autoApproveEnum = z.enum(AUTO_APPROVABLE_TOOLS as unknown as [string, ...string[]]);
 
 export const aiPrefsSchema = z.object({
   provider: z.enum(AI_PROVIDERS).optional(),
-  /** Model id for the selected provider (e.g. `gpt-5-mini`, `claude-sonnet-5`). */
+  /** Model id for the selected provider (e.g. `gpt-5-mini`, `deepseek-v4.1-flash`). */
   model: z.string().min(1).max(200).optional(),
+  /**
+   * Wire shape for the selected model when the provider speaks more than one (Command Code,
+   * ADR-134/154). Captured from the live catalog bound to the model id, so a stale shape cannot
+   * be applied to a different model; absent means the documented naming heuristic.
+   */
+  modelShape: z
+    .object({
+      model: z.string().min(1).max(200),
+      shape: z.enum(["openai", "anthropic"]),
+    })
+    .optional(),
   /** Low-risk write tools that run without a prompt (spec §8). Destructive tools are never here. */
   autoApprove: z.array(autoApproveEnum).max(AUTO_APPROVABLE_TOOLS.length).default([]),
   /** Whether the copilot may keep durable memory items (spec §8). */

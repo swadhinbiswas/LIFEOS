@@ -33,6 +33,11 @@ this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
   morning/evening digests through the configured AI provider with `<untrusted_data>` wrapping,
   daily budget/usage accounting, dedupe before spending and deterministic fallback on no
   provider, budget exhaustion or provider error.
+- **Extensible AI providers (ADR-154/155)** — pure provider registry; official OpenCode Console
+  and OpenCode Go endpoints (`/openai/v1/chat/completions`, `x-opencode-session`, live model
+  lists); catalog-persisted Command Code wire shape; user-configurable OpenAI/Anthropic-compatible
+  custom endpoint with SSRF guard and encrypted key + base URL/shape columns (migration `0029`);
+  live model catalog loading in `/settings/ai` with en/bn labels.
 
 ### Security
 

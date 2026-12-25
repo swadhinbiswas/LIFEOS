@@ -87,7 +87,11 @@ implied.
   runs and cost micros per local day; a per-user kill switch (`/autopilot`) and operator
   `AUTOPILOT_KILL_SWITCH` stop scheduling and cancel queued jobs before handlers run.
 - **SSRF surface:** the only user-supplied URLs are outgoing webhooks, already guarded by ADR-135;
-  Gmail, Telegram, X and LinkedIn clients call fixed official API hosts only.
+  Gmail, Telegram, X and LinkedIn clients call fixed official API hosts only. Custom AI provider
+  base URLs (ADR-155) are the second user-supplied fetch target and reuse the same guard (http/https,
+  no credentials/query/fragment, DNS resolved, private/loopback/link-local/metadata blocked unless
+  the operator explicitly sets `AI_ALLOW_PRIVATE_PROVIDER_URLS=true`); their API keys remain
+  AES-256-GCM encrypted at rest and are never returned to the client or logged.
 
 ## Rate limits and abuse controls
 

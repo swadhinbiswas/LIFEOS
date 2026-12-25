@@ -54,11 +54,11 @@ Everything else is optional and documented in `.env.example`, grouped by the ADR
 `TURSO_AUTH_TOKEN`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`, `TRUSTED_ORIGINS`, Upstash pair,
 Resend pair + `EMAIL_FROM`, OAuth pairs, `BILLING_ENABLED` + Dodo keys, `CRON_SECRET`, the AI keys
 (`AI_ENCRYPTION_KEY`, `TOOL_APPROVAL_SECRET`, `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/
-`GOOGLE_GENERATIVE_AI_API_KEY`/`OPENROUTER_API_KEY`/`COMMANDCODE_API_KEY`/`AI_COMPATIBLE_BASE_URL`,
-`AI_DEFAULT_PROVIDER`,
-`AI_DEFAULT_MODEL`, `AI_SCRIPTED`), and the autopilot keys (`AUTOPILOT_KILL_SWITCH`,
-`AUTOPILOT_DAILY_AI_RUNS`, `AUTOPILOT_DAILY_AI_BUDGET_MICROS`, Telegram pair, Gmail pair, X pair,
-LinkedIn pair, `BACKUP_*`).
+`GOOGLE_GENERATIVE_AI_API_KEY`/`OPENROUTER_API_KEY`/`COMMANDCODE_API_KEY`/`OPENCODE_API_KEY`/
+`OPENCODE_GO_API_KEY`/`AI_COMPATIBLE_BASE_URL`/`AI_COMPATIBLE_API_KEY`,
+`AI_ALLOW_PRIVATE_PROVIDER_URLS`, `AI_DEFAULT_PROVIDER`, `AI_DEFAULT_MODEL`, `AI_SCRIPTED`), and the
+autopilot keys (`AUTOPILOT_KILL_SWITCH`, `AUTOPILOT_DAILY_AI_RUNS`,
+`AUTOPILOT_DAILY_AI_BUDGET_MICROS`, Telegram pair, Gmail pair, X pair, LinkedIn pair, `BACKUP_*`).
 
 If you serve the app on a host that differs from `NEXT_PUBLIC_APP_URL` (a second domain, a tunnel, a
 reverse proxy), list those origins in `TRUSTED_ORIGINS` (comma-separated) or sign-in returns

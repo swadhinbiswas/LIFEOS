@@ -1250,7 +1250,7 @@
       "fridayReview": "শুক্রবারের রিভিউ খসড়া",
       "loadModels": "পাওয়া যাচ্ছে এমন মডেল নাও",
       "loading": "লোড হচ্ছে…",
-      "catalogHint": "কমান্ড কোডের ক্যাটালগই একমাত্র নির্ভরযোগ্য তালিকা — মনে থেকে লিখবে না বরং সেটি লোড করো।",
+      "catalogHint": "মুখস্থ টাইপ করার বদলে প্রোভাইডারের লাইভ মডেল তালিকা লোড করুন।",
       "catalogCount": "তোমার কী থেকে {count}টি মডেল পাওয়া যাচ্ছে।",
       "catalogNone": "মডেলের তালিকা পড়া গেল না। তবুও তুমি মডেল আইডি লিখতে পারো।",
       "shapeMessages": "শুধু Anthropic /v1/messages",
@@ -1276,7 +1276,14 @@
       "testConnection": "সংযোগ পরীক্ষা করো",
       "testing": "পরীক্ষা হচ্ছে…",
       "testOk": "সংযুক্ত: {provider} / {model}",
-      "testFailed": "সংযোগ ব্যর্থ: {message}"
+      "testFailed": "সংযোগ ব্যর্থ: {message}",
+      "baseUrl": "বেস URL",
+      "baseUrlPlaceholder": "https://llm.example.com/v1",
+      "baseUrlHint": "কাস্টম এন্ডপয়েন্টের বেস URL, /v1 সহ। সার্ভারের AI_COMPATIBLE_BASE_URL ব্যবহার করতে খালি রাখুন। অপারেটর অনুমতি না দিলে প্রাইভেট/লুপব্যাক হোস্ট ব্লক থাকে।",
+      "apiShape": "API আকার",
+      "apiShapeOpenai": "OpenAI-সামঞ্জস্যপূর্ণ (/chat/completions)",
+      "apiShapeAnthropic": "Anthropic-সামঞ্জস্যপূর্ণ (/messages)",
+      "apiShapeHint": "আপনার গেটওয়ে যেটি সমর্থন করে — Chat Completions বা Anthropic Messages — সেটি বেছে নিন।"
     },
     "Billing": {
       "title": "বিলিং",

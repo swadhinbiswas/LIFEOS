@@ -3812,3 +3812,84 @@ defect this repo treats as a bug rather than a flourish.
   - The dashboard settings form gains one checkbox; translations and the existing e2e actions
     cover it. Tests inject a mock model to prove wrapping, usage recording, budget fallback,
     error fallback and duplicate-suppression without a real provider.
+
+---
+
+## ADR-154 — Provider registry and official OpenCode / OpenCode Go endpoints
+
+- **Context:** The always-on workflows (copilot, Gmail triage/drafts, digest narration) all resolve
+  a model through `resolveModel`. The user asked for first-class providers such as OpenCode and
+  Command Code and a way to keep adding providers rather than hard-coded switches. Adding a provider
+  previously meant touching the enum, platform-key switch, model factory, settings labels and
+  schema comment independently, which is how a provider ends up half-wired.
+- **Decision:**
+  - **One pure provider registry** (`src/config/ai-providers.ts`) owns each provider's id, display
+    label, platform-key env names, wire family, catalog capability and custom-endpoint flag.
+    `AI_PROVIDERS`/`AiProvider` are re-exported from `prefs.ts` for existing imports, and the
+    settings form reads labels/capabilities from the same registry instead of a local map.
+  - **OpenCode and OpenCode Go are first-class providers** (`opencode`, `opencode-go`). Verified
+    against OpenCode's docs on 2026-12-25: base URLs are
+    `https://opencode.ai/inference` (pay-as-you-go) and `https://opencode.ai/inference/go` (Go);
+    the official OpenAI Chat Completions path is `/openai/v1/chat/completions`. Every paid/Go text
+    model works through every documented API because Console translates, so LifeOS uses that
+    documented OpenAI-compatible endpoint for both (no guessed per-model path). Requests carry
+    `x-opencode-session` with a stable `ses_<hash>` derived from the user id (Go requires the
+    header; the hash avoids sending the raw internal user id). Platform keys are
+    `OPENCODE_API_KEY` and `OPENCODE_GO_API_KEY` (Go also falls back to `OPENCODE_API_KEY`, the
+    docs say the same workspace key works on both endpoints).
+  - **Model lists come from the provider's official catalog**, never a hardcoded table:
+    - OpenCode PAYG: `GET https://opencode.ai/inference/v1/models` (optional Bearer; public list
+      without a key, workspace-scoped with one).
+    - OpenCode Go: `GET https://opencode.ai/inference/go/v1/models`.
+      Both return OpenAI list shape; only `chat` (or untyped) models are offered, sorted by id.
+  - **Command Code shape selection is persisted when the catalog is loaded.** `ai_prefs.modelShape`
+    (and `ai_credentials.api_shape` when the key/model was saved together) stores the catalog's
+    `openai`/`anthropic` decision; `resolveModel` passes it to `buildModel`, which still falls back
+    to the named `looksLikeClaude` heuristic only when no catalog decision exists. The wire shape
+    is no longer forced to be re-guessed from a model name after the user loaded the catalog.
+  - **Adding the next provider is one registry entry plus (if it needs a new wire shape) one
+    builder branch.** Shared catalogs/actions/resolution/tests are provider-agnostic.
+- **Consequences:**
+  - OpenCode/Go and Command Code work for every AI surface (chat, triage, narration) through the
+    same resolution order without extra integration code.
+  - A manual model id still works without loading the catalog; the fallback is honest and tested.
+  - `AI_PROVIDERS` ordering stays stable for existing saved preferences; the new ids are additive.
+
+## ADR-155 — Any OpenAI- or Anthropic-compatible endpoint, guarded and catalog-driven
+
+- **Context:** "We can add any provider" also means a self-hosted gateway, LiteLLM, Ollama, or a
+  company proxy that is not in the built-in list. The existing `compatible` provider could only
+  read one operator env base URL (`AI_COMPATIBLE_BASE_URL`) and only spoke the OpenAI-compatible
+  shape, with no user-editable endpoint or model discovery.
+- **Decision:**
+  - **`compatible` becomes a user-configurable custom endpoint.** `ai_credentials` gains nullable
+    `base_url` and `api_shape` columns (migration `0029`). A signed-in user can save a base URL and
+    choose `openai` (default) or `anthropic` wire shape alongside the key; the operator env
+    `AI_COMPATIBLE_BASE_URL`/`AI_COMPATIBLE_API_KEY` remains the fallback when no user credential
+    overrides it. `openai` shape uses `createOpenAICompatible(baseURL)` (user includes `/v1`);
+    `anthropic` shape uses `createAnthropic({ baseURL })` against `/messages`.
+  - **User-supplied base URLs are an SSRF surface** (same class as outgoing webhooks, ADR-135).
+    They are validated at save time with the shared `assertDeliverableUrl` guard: http/https only,
+    no embedded credentials, no query/fragment, DNS resolved and private/loopback/link-local/
+    metadata addresses refused. Private local endpoints for a developer remain possible through
+    the explicit operator env `AI_ALLOW_PRIVATE_PROVIDER_URLS=true` (never a default), and the
+    operator-configured `AI_COMPATIBLE_BASE_URL` remains trusted. `resolveModel` re-checks the URL
+    shape defensively before building a model. Residual DNS-rebinding risk matches ADR-135 and is
+    recorded rather than hidden.
+  - **Catalog discovery covers every registry provider that publishes a model list:** Command Code,
+    OpenCode, OpenCode Go and custom compatible endpoints (`GET <baseUrl>/models`, with the
+    provider's auth header: Bearer for OpenAI-shaped, `x-api-key` + Anthropic version header for
+    Anthropic-shaped). Failures return an empty list plus a message, never throw, and the model
+    input stays free-text. Built-in OpenAI/Anthropic/Google/OpenRouter keep their existing simple
+    selection UI (their model lists are not shown, preserving the existing provider-scoped e2e
+    contract).
+  - **No secret leaves the server:** the catalog action reads the decrypted credential only inside
+    a server action, returns model ids/labels/shapes only, and strips no-key providers' public list
+    gracefully.
+- **Consequences:**
+  - A user can point LifeOS at any compatible gateway without a code change; a developer can add
+    a first-class provider through the registry.
+  - Existing stored `compatible` env credentials and `commandcode` preferences keep working;
+    new columns default null and fall back to env/heuristics.
+  - e2e coverage adds the custom endpoint fields and OpenCode catalog control; axe sweep and the
+    existing Command Code scoping test stay green.

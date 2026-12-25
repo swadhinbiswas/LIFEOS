@@ -3,27 +3,41 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 
+import { AI_PROVIDER_META, type AiWireShape } from "@/config/ai-providers";
+import { aiAllowPrivateProviderUrls, env } from "@/env";
 import { auth } from "@/server/auth";
 import { getAiPrefs, saveAiPrefs } from "@/server/settings";
 
 import { regenerateBrief } from "./brief";
+import { fetchProviderCatalog } from "./catalog";
 import { fetchCommandCodeModels, shapeFor, type CommandCodeShape } from "./commandcode";
 import { deleteCredential, getDecryptedCredential, saveCredential } from "./credentials";
+import {
+  normalizeProviderBaseUrl,
+  safeProviderBaseUrl,
+  validateProviderBaseUrl,
+} from "./custom-endpoint";
 import { addMemory, deleteMemory, updateMemory } from "./memory";
 import { AI_PROVIDERS, aiPrefsSchema } from "./prefs";
 import { platformKey, resolveModel } from "./providers";
 
 /**
- * Server-Action adapters for the AI settings (spec §7.2/§8): the same services the page reads.
- * Provider keys enter here and are encrypted immediately (ADR-074); nothing returns a plaintext.
+ * Server-Action adapters for the AI settings (spec §7.2/§8, ADR-154/155): the same services the
+ * page reads. Provider keys enter here and are encrypted immediately (ADR-074); nothing returns a
+ * plaintext. Catalog reads happen server-side so keys never reach the browser.
  */
 
 const providerSchema = z.enum(AI_PROVIDERS);
+const wireShapeSchema = z.enum(["openai", "anthropic"]);
 
 const credentialInput = z.object({
   provider: providerSchema,
   key: z.string().trim().min(8).max(400),
   model: z.string().trim().min(1).max(200).optional(),
+  /** Custom endpoint base URL (ADR-155); only used for `compatible`. */
+  baseUrl: z.string().trim().max(500).optional(),
+  /** Custom endpoint wire shape (ADR-155) or Command Code catalog-chosen shape (ADR-154). */
+  apiShape: wireShapeSchema.optional(),
 });
 
 export async function saveCredentialAction(
@@ -35,8 +49,27 @@ export async function saveCredentialAction(
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return { ok: false, message: "you are signed out" };
 
+  const provider = parsed.data.provider;
+  let baseUrl: string | null = null;
+  let apiShape: AiWireShape | null = null;
   try {
-    await saveCredential(session.user.id, parsed.data);
+    if (provider === "compatible") {
+      apiShape = parsed.data.apiShape ?? "openai";
+      if (parsed.data.baseUrl?.trim()) {
+        baseUrl = await validateProviderBaseUrl(parsed.data.baseUrl, {
+          allowPrivate: aiAllowPrivateProviderUrls,
+        });
+      }
+    } else if (provider === "commandcode") {
+      apiShape = parsed.data.apiShape ?? null;
+    }
+    await saveCredential(session.user.id, {
+      provider,
+      key: parsed.data.key,
+      model: parsed.data.model,
+      baseUrl,
+      apiShape,
+    });
     return { ok: true };
   } catch (error) {
     return {
@@ -119,6 +152,58 @@ export async function listCommandCodeModelsAction(): Promise<{
       return { id: model.id, shape, fromCatalog };
     }),
   };
+}
+
+/**
+ * Load a provider's live model list (ADR-154/155) for providers with an official catalog —
+ * Command Code, OpenCode, OpenCode Go and custom compatible endpoints. Keys stay server-side;
+ * only model ids/labels/shapes return. Failures return an empty list + message and never throw,
+ * so the model input remains free-text.
+ */
+export async function listProviderModelsAction(input: unknown): Promise<{
+  ok: boolean;
+  models?: Array<{ id: string; label?: string; shape?: AiWireShape }>;
+  message?: string;
+}> {
+  const parsed = z.object({ provider: providerSchema }).safeParse(input);
+  if (!parsed.success) return { ok: false, message: "unknown provider" };
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) return { ok: false, message: "you are signed out" };
+
+  const provider = parsed.data.provider;
+  if (!AI_PROVIDER_META[provider].catalog) {
+    return { ok: false, message: "This provider has no model catalog." };
+  }
+  const credential = await getDecryptedCredential(session.user.id, provider);
+  const apiKey = credential?.key ?? platformKey(provider) ?? null;
+  if (provider === "commandcode" && !apiKey) {
+    return { ok: false, message: "no Command Code key is configured" };
+  }
+
+  let baseUrl: string | null = null;
+  let apiShape: AiWireShape | null = null;
+  if (provider === "compatible") {
+    apiShape = credential?.apiShape ?? "openai";
+    if (credential?.baseUrl) {
+      const safe = safeProviderBaseUrl(credential.baseUrl, aiAllowPrivateProviderUrls);
+      if (!safe) return { ok: false, message: "custom base URL is not allowed" };
+      baseUrl = safe;
+    } else if (env.AI_COMPATIBLE_BASE_URL) {
+      // Operator-configured endpoint is trusted, like the model builder path.
+      baseUrl = normalizeProviderBaseUrl(env.AI_COMPATIBLE_BASE_URL);
+    } else {
+      return { ok: false, message: "Set a custom base URL first." };
+    }
+  }
+
+  const models = await fetchProviderCatalog({ provider, apiKey, baseUrl, apiShape });
+  if (models.length === 0) {
+    return {
+      ok: false,
+      message: "Could not read the model list. You can still type a model id.",
+    };
+  }
+  return { ok: true, models };
 }
 
 /**

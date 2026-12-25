@@ -166,3 +166,122 @@ describe("command code request shape (adr-134)", () => {
     }
   });
 });
+
+/**
+ * OpenCode and custom endpoints (ADR-154/155): the wire is proven against stubbed fetch so a
+ * missing path segment, wrong auth header or absent Go session header fails here, not in prod.
+ */
+describe("opencode and custom endpoint request shapes (adr-154/155)", () => {
+  const capture = (
+    body: (model: string, content: string) => string = chatCompletion,
+    calls: Array<{ url: string; init?: RequestInit }> = [],
+  ) => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), init: init as RequestInit });
+      return new Response(body("m", "ok"), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    return { calls, spy };
+  };
+
+  it("sends OpenCode pay-as-you-go requests to the official inference chat endpoint", async () => {
+    const { calls, spy } = capture();
+    try {
+      const model = buildModel("opencode", "oc-key", "deepseek-v4.1-flash", {
+        sessionId: "ses_test123",
+      });
+      await generateText({ model, prompt: "say ok" });
+      const call = calls[0]!;
+      expect(call.url).toBe("https://opencode.ai/inference/openai/v1/chat/completions");
+      const headers = new Headers(call.init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer oc-key");
+      expect(headers.get("x-opencode-session")).toBe("ses_test123");
+      expect((JSON.parse(String(call.init?.body)) as { model: string }).model).toBe(
+        "deepseek-v4.1-flash",
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("sends OpenCode Go requests to the Go base URL and carries the session header", async () => {
+    const { calls, spy } = capture();
+    try {
+      const model = buildModel("opencode-go", "oc-go-key", "kimi-k3", {
+        sessionId: "ses_go",
+      });
+      await generateText({ model, prompt: "say ok" });
+      const call = calls[0]!;
+      expect(call.url).toBe("https://opencode.ai/inference/go/openai/v1/chat/completions");
+      const headers = new Headers(call.init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer oc-go-key");
+      expect(headers.get("x-opencode-session")).toBe("ses_go");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("supports a user-supplied OpenAI-compatible base URL", async () => {
+    const { calls, spy } = capture();
+    try {
+      const model = buildModel("compatible", "custom-key", "my-model", {
+        baseUrl: "https://llm.example.com/v1",
+        shape: "openai",
+      });
+      await generateText({ model, prompt: "say ok" });
+      const call = calls[0]!;
+      expect(call.url).toBe("https://llm.example.com/v1/chat/completions");
+      expect(new Headers(call.init?.headers).get("authorization")).toBe("Bearer custom-key");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("supports a user-supplied Anthropic-compatible base URL", async () => {
+    const { calls, spy } = capture(anthropicMessage);
+    try {
+      const model = buildModel("compatible", "custom-key", "claude-custom", {
+        baseUrl: "https://llm.example.com/v1",
+        shape: "anthropic",
+      });
+      await generateText({ model, prompt: "say ok" });
+      const call = calls[0]!;
+      expect(call.url).toBe("https://llm.example.com/v1/messages");
+      const headers = new Headers(call.init?.headers);
+      expect(headers.get("x-api-key")).toBe("custom-key");
+      const body = JSON.parse(String(call.init?.body)) as { model: string; max_tokens: number };
+      expect(body.model).toBe("claude-custom");
+      expect(body.max_tokens).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("uses the catalog-chosen Command Code shape instead of the model-name heuristic", async () => {
+    // A Claude-named model that the live catalog says speaks OpenAI, and a non-Claude model the
+    // catalog says speaks Anthropic Messages (ADR-154 persisted shape).
+    const openaiShape = capture();
+    try {
+      const model = buildModel("commandcode", "k", "claude-sonnet-4-6", { shape: "openai" });
+      await generateText({ model, prompt: "ok" });
+      expect(openaiShape.calls[0]!.url).toBe(
+        "https://api.commandcode.ai/provider/v1/chat/completions",
+      );
+    } finally {
+      openaiShape.spy.mockRestore();
+    }
+
+    const anthropicShape = capture(anthropicMessage);
+    try {
+      const model = buildModel("commandcode", "k", "vendor-internal-thinking", {
+        shape: "anthropic",
+      });
+      await generateText({ model, prompt: "ok" });
+      expect(anthropicShape.calls[0]!.url).toBe("https://api.commandcode.ai/provider/v1/messages");
+    } finally {
+      anthropicShape.spy.mockRestore();
+    }
+  });
+});

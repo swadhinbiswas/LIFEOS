@@ -66,3 +66,29 @@ describe("AI provider credentials (spec §10, adr-074)", () => {
     expect((await getDecryptedCredential(OTHER, "anthropic"))?.key).toBe("sk-ant-other-7890");
   });
 });
+
+describe("custom endpoint credential metadata (adr-155)", () => {
+  it("stores and returns base URL and API shape alongside the encrypted key", async () => {
+    const summary = await saveCredential(USER, {
+      provider: "compatible",
+      key: "custom-key-123456789",
+      model: "my-model",
+      baseUrl: "https://llm.example.com/v1",
+      apiShape: "anthropic",
+    });
+    expect(summary).toMatchObject({
+      provider: "compatible",
+      baseUrl: "https://llm.example.com/v1",
+      apiShape: "anthropic",
+    });
+    expect(JSON.stringify(summary)).not.toContain("custom-key-123456789");
+
+    const stored = await getDecryptedCredential(USER, "compatible");
+    expect(stored).toMatchObject({
+      key: "custom-key-123456789",
+      baseUrl: "https://llm.example.com/v1",
+      apiShape: "anthropic",
+    });
+    expect((await listCredentials(OTHER)).find((c) => c.provider === "compatible")).toBeUndefined();
+  });
+});
