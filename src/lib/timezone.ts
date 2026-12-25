@@ -29,6 +29,19 @@ export function dayKeyInTimeZone(instant: Date, timeZone: string): string {
   }).format(instant);
 }
 
+/** `HH:MM` (24-hour) for `instant` in `timeZone`; used by autopilot schedule windows. */
+export function clockInTimeZone(instant: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: resolveTimeZone(timeZone),
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(instant);
+  const hour = parts.find((part) => part.type === "hour")?.value ?? "00";
+  const minute = parts.find((part) => part.type === "minute")?.value ?? "00";
+  return `${hour === "24" ? "00" : hour}:${minute}`;
+}
+
 /** The zone's offset from UTC at `instant`, in milliseconds. */
 function offsetMs(instant: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", {

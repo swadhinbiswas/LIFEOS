@@ -1,0 +1,78 @@
+# Autopilot progress — always-on LifeOS (24/7)
+
+> Read this first every session. Work on branch `feat/autopilot-24-7`. One small feature at a time;
+> never merge to `master`, never deploy to production, never use real accounts/data.
+> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-152).
+
+## Build order
+
+- [x] **1. Job queue and scheduler** — SQLite-backed jobs (`autopilot_jobs` / `autopilot_job_logs`),
+      retries with backoff, unique dedupe keys, atomic claims, stale-lock reclaim, job logs,
+      idempotent scheduler tick, `CRON_SECRET` route `/api/cron/autopilot` and worker script.
+      Tests: `src/server/autopilot/{jobs,scheduler,pipeline}.test.ts`.
+- [x] **2. Policy engine** — AUTO / AUTO WITH LIMITS / QUEUE classification, fail-closed unknown,
+      approval queue (`autopilot_actions`), allowlists/templates/accounts, daily send+publish caps,
+      undo window, kill switch (per-user + env). Tests: `policy.test.ts`, `actions.test.ts`.
+- [x] **3. Gmail** — official Gmail API OAuth (`gmail.readonly` + `gmail.compose`, signed state,
+      encrypted tokens), deterministic triage + optional AI enrichment on `<untrusted_data>`,
+      auto-create tasks, update matched job pipeline, draft replies only (never send). Routes:
+      `/api/integrations/gmail/{connect,callback}`. Tests: `src/server/gmail/triage.test.ts`.
+- [x] **4. Calendar, reminders, morning brief, evening review via Telegram** — one-time code link,
+      verified webhook `/api/webhooks/telegram`, outbox mock when unconfigured, real-data digests
+      with calendar/habits/tasks, reminder delivery through the notification sweep, all idempotent.
+      Tests: `src/server/telegram/telegram.test.ts`, `src/server/autopilot/digests.test.ts`.
+- [x] **5. Social media** — draft/schedule posts, official X API v2 + LinkedIn Posts API only,
+      OAuth routes `/api/integrations/social/[provider]/{connect,callback}`, encrypted tokens,
+      policy-gated publishing (allowlists/caps), approval execution, undo via official delete.
+      Tests: `src/server/social/social.test.ts`.
+- [x] **6. Dashboard** — `/autopilot`: kill switch, approval queue, activity log, errors, AI
+      usage/cost + daily limits, connections (Telegram/Gmail/social), social composer/schedules,
+      recent triage/drafts, allowlist/schedule/limit settings; en/bn translations, nav + skeleton,
+      axe route list and `tests/e2e/autopilot.spec.ts`.
+- [x] **7. Docker deployment** — compose `autopilot` worker + `backup` sidecar, heartbeat health
+      checks, `restart: unless-stopped`, consistent `VACUUM INTO` snapshots + attachments copy +
+      retention in `lifeos-backups`; docs in `docs/SELF_HOSTING.md`; `.env.example`/
+      `.env.selfhost.example` updated. Worker and backup scripts smoke-tested manually.
+
+## Gate (last run)
+
+- [x] `pnpm typecheck`
+- [x] `pnpm lint`
+- [x] `pnpm format:check`
+- [x] `pnpm test` — **781 tests / 107 files** passed (incl. queue, policy, actions, scheduler,
+      handlers/pipeline, Gmail triage, Telegram, digests/reminders and social tests)
+- [x] `pnpm build`
+- [x] `pnpm eval` — 9/9
+- [x] Targeted e2e `tests/e2e/autopilot.spec.ts` — 2 passed (warmup + dashboard spec)
+- [x] e2e a11y `tests/e2e/a11y.spec.ts` — 4 passed (all routes × six presets incl. `/autopilot`)
+- Manual: `scripts/backup.mjs --once` against a temp DB + attachments restored data; remote DB
+  skipped honestly; `scripts/autopilot-worker.mjs --once` against a mock HTTP server wrote heartbeat;
+  `docker compose config` validated all three services.
+
+## Session log
+
+### 2026-12-25 — session 1 (complete)
+
+- Read AGENTS.md, README.md, docs/HANDOFF.md, docs/DECISIONS.md (tail), docs/MVP-SCOPE.md,
+  docs/GAPS.md, docs/ARCHITECTURE.md, docs/SECURITY.md and the source for boards, AI, email,
+  notifications, reminders, webhooks, REST/MCP, cron and Docker.
+- Created branch `feat/autopilot-24-7`; appended ADR-146 … ADR-152 before implementation.
+- Reused: service layer, `audit_log`, `ai_usage`, `ai/crypto`, `resolveModel`, board/career/habit
+  services, notifications + reminders, `CRON_SECRET` cron pattern, Docker + health, TUI panels,
+  i18n catalog and skeleton/axe/e2e conventions.
+- Migration 0027 adds `autopilot_settings`, `autopilot_jobs`, `autopilot_job_logs`,
+  `autopilot_actions`, `telegram_links`, `telegram_link_codes`, `gmail_connections`,
+  `gmail_messages`, `gmail_drafts`, `social_accounts`, `social_posts`.
+- Blocked / keys needed (all mocked and documented, no code blocked):
+  - Telegram: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_WEBHOOK_SECRET` (+ optional `TELEGRAM_BOT_USERNAME`);
+    absent = `.data/telegram-outbox` mock, as exercised in tests/e2e.
+  - Gmail: `GMAIL_CLIENT_ID` + `GMAIL_CLIENT_SECRET` (+ optional `GMAIL_REDIRECT_URI`); absent =
+    connect UI hidden and manual triage returns "not configured"; tests use a fake transport.
+  - X: `X_CLIENT_ID` + `X_CLIENT_SECRET`; LinkedIn: `LINKEDIN_CLIENT_ID` + `LINKEDIN_CLIENT_SECRET`;
+    absent = connect buttons hidden/replaced by honest status; tests use a fake transport.
+  - AI provider key: optional; deterministic triage/template drafts/digests work without one;
+    scripted/fake model covers the AI-enrichment path.
+- Next task: merge/release decision is the user's (branch left unmerged, nothing pushed or deployed).
+  Follow-ups if desired: real Gmail/X/LinkedIn OAuth smoke tests with owner keys, inbox label/tag
+  actions (would need a wider Gmail scope or Gmail modify scope, intentionally not requested yet),
+  AI-narrated autopilot digests, and an external-cron example for non-Docker hosts.

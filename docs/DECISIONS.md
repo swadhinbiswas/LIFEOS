@@ -3603,3 +3603,182 @@ defect this repo treats as a bug rather than a flourish.
 | PDF export backend (react-pdf vs Playwright)                               | Phase 3 spike, per ADR-017                                        |
 | Vector/semantic search activation                                          | post-MVP (see `MVP-SCOPE.md`)                                     |
 | OAuth 2.1 for MCP (after Bearer keys)                                      | after Phase 5, per ADR-010                                        |
+
+---
+
+## ADR-146 — Autopilot job queue and scheduler run on the existing database
+
+- **Context:** The always-on agent needs durable background work (email triage, reminders, digests,
+  social publishing) with retries, no duplicate runs and inspectable logs. There is no Redis queue
+  dependency beyond the optional Upstash cache, and a self-hosted install must work with only
+  SQLite/libSQL.
+- **Decision:**
+  - **Jobs live in SQLite** (`autopilot_jobs` + `autopilot_job_logs`, migration 0027), owned by
+    `src/server/autopilot`. Every row is tenant-scoped by `user_id`.
+  - **Dedupe is a unique key** `(user_id, dedupe_key)`; enqueue uses `onConflictDoNothing` so a
+    retried scheduler tick or duplicate request can never create a second run.
+  - **Claiming is one atomic UPDATE … RETURNING** selecting due queued rows; only the worker that
+    flips `queued → running` gets the row. Stale `running` locks are reclaimed after a timeout with
+    the same retry accounting.
+  - **Retries are exponential backoff** (60s, 5m, 30m by default) capped by `max_attempts`;
+    exhausted jobs become `dead` and keep their error. Every attempt writes a `job_logs` row, and
+    handlers never log secrets.
+  - **Scheduling is a stateless tick**: `runAutopilotTick` evaluates per-user schedules (morning
+    brief, evening review, reminder sweep, email sync, due social posts) and enqueues idempotent
+    jobs keyed by day/time bucket. It is called by `GET /api/cron/autopilot` behind `CRON_SECRET`
+    and by the Docker worker, so multiple callers are harmless.
+  - **Handlers are registered in one map**, not discovered dynamically. A missing handler marks the
+    job failed with a clear error rather than silently succeeding.
+  - **Kill switch is checked at both ends**: the scheduler does not enqueue for a paused user, and
+    the worker skips/cancels execution. A global `AUTOPILOT_KILL_SWITCH=true` stops every user.
+- **Consequences:**
+  - SQLite write contention is bounded by small transactions and WAL (ADR-102); the queue is
+    single-node by design, which matches the self-hosted deployment.
+  - A stuck job can be diagnosed from `autopilot_job_logs` and the dashboard errors panel.
+  - Side-effect handlers must be idempotent themselves (e.g. Gmail message dedupe, action dedupe);
+    the queue guarantees at-most-one active claim, not distributed exactly-once against third
+    parties.
+
+## ADR-147 — The policy engine classifies every autonomous action before it runs
+
+- **Context:** The user supplied a three-tier policy (AUTO / AUTO WITH LIMITS / QUEUE). It must be
+  impossible for a new feature to forget the rules or for untrusted email/web content to trigger a
+  send, payment or deletion.
+- **Decision:**
+  - **One pure module** `src/server/autopilot/policy.ts` exports `classifyAction` and
+    `evaluatePolicy`. Unknown actions classify as `queue` (fail closed).
+  - **Tiers:** AUTO covers read, sort, tag, summarize, create/update tasks, remind, draft. LIMITED
+    covers send/publish and is allowed without a human only when the template and recipient/account
+    are allowlisted, the per-day cap is not reached, and an undo window is recorded where the
+    provider supports deletion. QUEUE covers payments, deletion, new recipients, job applications,
+    legal or sensitive messages, account/password changes, and anything unrecognized.
+  - **Queue never blocks other work:** `requestAction` records an `autopilot_actions` row in
+    `awaiting_approval` and returns; jobs and the UI continue. Approve/reject/undo are explicit
+    user actions recorded in the audit trail.
+  - **Context is passed in, not read from globals:** settings (allowlists, caps, undo minutes),
+    daily usage count and provider capability are explicit parameters, so the policy is unit-testable
+    and daily caps are enforced at execution time too.
+- **Consequences:**
+  - Any new autonomous side effect must add itself to the policy vocabulary and an executor; the
+    compiler and tests force a decision instead of a default-allow.
+  - Daily caps count executed limited actions per user per local day, so cap enforcement survives
+    queue approvals and retries.
+
+## ADR-148 — Gmail uses official REST APIs with minimum scopes and drafts first
+
+- **Context:** LifeOS already has a read-only IMAP inbox (`/settings/email`) for recent mail. The
+  always-on workflow needs Gmail triage, task creation, job-pipeline updates and reply drafts.
+- **Decision:**
+  - **Official Gmail API only**, via `fetch` in `src/server/gmail`. OAuth uses a signed state
+    (HMAC over user id, nonce and expiry with `BETTER_AUTH_SECRET`) and encrypts access/refresh
+    tokens with the ADR-074 AES-GCM helper. No tokens are logged or returned to the client.
+  - **Minimum scopes:** `gmail.readonly` to read and `gmail.compose` to create drafts. No `send`
+    scope is requested; replies are drafts, never auto-sent. If sending is added later it must go
+    through the policy engine as `email.send`.
+  - **Environment gating:** `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REDIRECT_URI` are
+    optional; when absent the connect action is hidden with an honest status, while the service and
+    its tests accept an injected transport.
+  - **Triage is deterministic first, AI-optional second.** Rule-based classification always runs;
+    when a provider is configured and within the daily AI budget, the model may enrich category,
+    summary and a draft reply. Email bodies are wrapped with `untrusted("email", …)` and treated as
+    data; prompt-injection text cannot cause a send, payment or deletion because none of those are
+    exposed to this path. Draft generation is skipped when no model exists rather than inventing
+    content.
+  - **Task creation is auto** (policy allows it) and deduped per Gmail message id; **job updates**
+    only touch an existing matched application at an explicit detected stage; unmatched job mail is
+    left as a triage item, not a fabricated application.
+- **Consequences:**
+  - Users with only the legacy IMAP account keep working; Gmail is an additional opt-in connection.
+  - Gmail quota/errors are retried by the queue and logged; revoked tokens surface as a
+    reconnect-needed status on the dashboard.
+
+## ADR-149 — Telegram delivery needs a verified chat link; digests and reminders are idempotent
+
+- **Context:** Morning brief, evening review and reminders should reach the user on Telegram without
+  letting arbitrary chats claim an account or duplicate messages on retries.
+- **Decision:**
+  - **Link by one-time code**: an authenticated user generates a short-lived code; the Telegram
+    webhook verifies `X-Telegram-Bot-Api-Secret-Token`, accepts only `/start <code>` and `/stop`,
+    and links the chat id to the code's user. All other message text is ignored as untrusted data.
+  - **Missing bot token uses a file outbox** (`.data/telegram-outbox`) as the documented mock, so
+    development, tests and self-hosters without a bot still see generated digests; the outbox file
+    has no bot token or secrets.
+  - **Digests are built from real services** (`getDailyBrief`, calendar, habits, completed series)
+    and include only measured counts/titles. They are deterministic (no model call is required), so
+    they work without a provider key and cannot hallucinate; the existing proactive cron remains the
+    opt-in AI-narrated brief path.
+  - **Dedupe per local day** comes from the scheduler job dedupe key and the notification dedupe key
+    (`autopilot:morning:<day>`, `autopilot:evening:<day>`). Reminders are delivered inside the
+    notification sweep hook and marked sent once, so a retry cannot double-ping.
+- **Consequences:**
+  - Bot webhook setup is documented in `.env.example` and `docs/SELF_HOSTING.md`; chat links can be
+    revoked from the dashboard.
+  - Telegram is a delivery channel, not a command surface: no inbound message can trigger an action.
+
+## ADR-150 — Social publishing supports official X and LinkedIn APIs, policy-gated with undo
+
+- **Context:** Drafting and scheduling posts was requested with the explicit constraint "official
+  APIs only".
+- **Decision:**
+  - **Providers:** X API v2 (`POST /2/tweets`, `DELETE /2/tweets/:id`) and LinkedIn Posts API
+    (`POST /rest/posts`, `DELETE /rest/posts/:urn`) using OAuth 2.0 tokens, minimum scopes
+    (`tweet.read tweet.write users.read offline.access` for X; `openid profile w_member_social` for
+    LinkedIn) and the same encrypted token storage as Gmail.
+  - **Draft and schedule are local rows** (`social_posts`), so schedules survive restarts and are
+    published by the queue tick. Only a due, scheduled post is attempted.
+  - **Publishing passes through the policy engine** as `social.publish`: allowed automatically only
+    when the template and account are allowlisted and the daily publish cap has room; otherwise an
+    approval action is queued and the post stays scheduled. Approved posts execute via the same
+    provider client.
+  - **Undo window:** after a successful publish the provider delete API is called if the user undoes
+    within `undo_window_minutes`. Providers are injectable for tests; no network call happens
+    without a connected account and configured OAuth app.
+- **Consequences:**
+  - X/LinkedIn tokens expire and may need refresh; failures surface in the dashboard errors list and
+    job logs without leaking token values.
+  - Adding another network requires a provider adapter with official endpoints and policy tests.
+
+## ADR-151 — The Autopilot dashboard, kill switch and daily AI budget
+
+- **Context:** The user needs one place to see activity, approve queued actions, inspect errors and
+  cost, and stop everything immediately.
+- **Decision:**
+  - **`/autopilot`** is a session-protected page built from TUI panels: kill switch, approval
+    queue, activity log, errors, cost/usage, connection status, quick actions, and allowlist/time
+    settings. Mutations are Server Actions over the autopilot service; every view is tenant-scoped.
+  - **Kill switch has two layers:** per-user `autopilot_settings.kill_switch` toggled from the
+    dashboard and an operator `AUTOPILOT_KILL_SWITCH` env flag. Toggling is audited and takes effect
+    at the next scheduler/worker check; already running third-party calls cannot be recalled, which
+    is stated in the ADR.
+  - **Cost panel reads `ai_usage`** (runs, tokens, `cost_micros`) and adds a daily AI budget check
+    used by both `/api/ai/chat` and autopilot AI helpers. Defaults are config/env ceilings, not
+    invented provider prices; cost stays 0 until a provider/model price is configured.
+  - **Activity reuses `audit_log`** with actor `autopilot`, plus `autopilot_actions` and job logs
+    for richer operational detail, so there is one timeline and no parallel audit system.
+- **Consequences:**
+  - New pages must remain translated (en/bn) and pass the route axe/e2e checks.
+  - The global env kill switch is the emergency operator control; per-user pause is self-service.
+
+## ADR-152 — Docker runs an autopilot worker and a backup sidecar
+
+- **Context:** A 24/7 agent needs the scheduler ticking when no browser is open and the SQLite
+  volume protected, while keeping the existing single-command self-host flow.
+- **Decision:**
+  - **Compose adds two services using the same image:** `autopilot` runs
+    `node scripts/autopilot-worker.mjs`, which loops calling `GET /api/cron/autopilot` with the
+    `CRON_SECRET` and writes a heartbeat file for its healthcheck; `backup` runs
+    `node scripts/backup.mjs --loop` on an interval, writing consistent SQLite snapshots with
+    `VACUUM INTO` plus a copy of the attachments directory to a dedicated `lifeos-backups` volume
+    and pruning snapshots older than `BACKUP_KEEP_DAYS`.
+  - **Auto-restart and health:** both services use `restart: unless-stopped`, depend on the app
+    healthcheck, and expose their own heartbeat healthcheck. The app's `/api/health` remains the
+    readiness source of truth.
+  - **Backups only claim what they can do:** the script handles local `file:` databases; for remote
+    Turso it logs that backups should use the provider's own backup tooling instead of pretending to
+    copy a remote database. Secrets are never included in backups.
+  - No new runtime package is required; scripts use Node and the already-installed `@libsql/client`.
+- **Consequences:**
+  - Self-hosters get a running scheduler and daily backup by default with `docker compose up -d`;
+    `AUTOPILOT_TICK_SECONDS`, `BACKUP_INTERVAL_SECONDS` and `BACKUP_KEEP_DAYS` tune the loops.
+  - A single container without compose can still use an external cron against
+    `/api/cron/autopilot`; the route is idempotent and guarded by `CRON_SECRET`.

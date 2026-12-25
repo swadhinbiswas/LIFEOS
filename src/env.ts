@@ -98,11 +98,53 @@ const envSchema = z
     /** Product ids from the Dodo dashboard; a plan without one is not offered. */
     DODO_PRODUCT_PRO: z.string().min(1).optional(),
     DODO_PRODUCT_TEAM: z.string().min(1).optional(),
+    // --- Autopilot (ADR-146…152): always-on agent integrations ---
+    // Telegram delivery is on when both the bot token and the webhook secret are set; absent = the
+    // documented file outbox mock. The username is only needed to render a t.me deep link.
+    TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
+    TELEGRAM_WEBHOOK_SECRET: z.string().min(1).optional(),
+    TELEGRAM_BOT_USERNAME: z.string().min(1).optional(),
+    // Gmail OAuth app (official API, readonly + compose scopes). Absent = connect UI hidden.
+    GMAIL_CLIENT_ID: z.string().min(1).optional(),
+    GMAIL_CLIENT_SECRET: z.string().min(1).optional(),
+    GMAIL_REDIRECT_URI: z.url().optional(),
+    // Social providers (official APIs only). Absent = provider connect UI hidden.
+    X_CLIENT_ID: z.string().min(1).optional(),
+    X_CLIENT_SECRET: z.string().min(1).optional(),
+    X_REDIRECT_URI: z.url().optional(),
+    LINKEDIN_CLIENT_ID: z.string().min(1).optional(),
+    LINKEDIN_CLIENT_SECRET: z.string().min(1).optional(),
+    LINKEDIN_REDIRECT_URI: z.url().optional(),
+    // Operator emergency stop for the whole autopilot (per-user kill switch is in settings).
+    AUTOPILOT_KILL_SWITCH: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
+    // Worker loop interval and daily AI ceiling overrides.
+    AUTOPILOT_TICK_SECONDS: z.coerce.number().int().min(5).max(3600).optional(),
+    AUTOPILOT_DAILY_AI_BUDGET_MICROS: z.coerce.number().int().positive().optional(),
+    AUTOPILOT_DAILY_AI_RUNS: z.coerce.number().int().positive().optional(),
   })
   .superRefine((env, ctx) => {
     for (const [a, b] of pairs) {
       const hasA = env[a as keyof typeof env] !== undefined;
       const hasB = env[b as keyof typeof env] !== undefined;
+      if (hasA !== hasB) {
+        ctx.addIssue({
+          code: "custom",
+          message: `${a} and ${b} must be set together (or both left empty)`,
+          path: [hasA ? b : a],
+        });
+      }
+    }
+    for (const [a, b] of [
+      ["TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"],
+      ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"],
+      ["X_CLIENT_ID", "X_CLIENT_SECRET"],
+      ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"],
+    ] as const) {
+      const hasA = env[a] !== undefined;
+      const hasB = env[b] !== undefined;
       if (hasA !== hasB) {
         ctx.addIssue({
           code: "custom",
@@ -179,3 +221,11 @@ export const hasPlatformAi = Boolean(
 export const billingReady =
   billingEnabled && Boolean(env.DODO_PAYMENTS_API_KEY && env.DODO_PAYMENTS_WEBHOOK_KEY);
 export const dodoEnvironment = env.DODO_PAYMENTS_ENVIRONMENT ?? "test_mode";
+
+// --- Autopilot (ADR-146…152) ---
+export const telegramConfigured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_WEBHOOK_SECRET);
+export const gmailConfigured = Boolean(env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET);
+export const xConfigured = Boolean(env.X_CLIENT_ID && env.X_CLIENT_SECRET);
+export const linkedinConfigured = Boolean(env.LINKEDIN_CLIENT_ID && env.LINKEDIN_CLIENT_SECRET);
+/** Operator emergency stop; the per-user kill switch is stored separately. */
+export const autopilotKillSwitch = env.AUTOPILOT_KILL_SWITCH;

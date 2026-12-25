@@ -14,7 +14,7 @@ import { listSubscriptions } from "@/server/finance";
 import { formatMinor } from "@/server/finance/money";
 import { listHabits } from "@/server/habits";
 import { shiftDay } from "@/server/habits/streak";
-import { dueReminders, markReminderSent } from "@/server/reminders";
+import { dueReminders, markReminderSent, type DueReminder } from "@/server/reminders";
 
 import { weekKey } from "./windows";
 
@@ -187,7 +187,11 @@ async function subscriptionDrafts(userId: string, now: Date, timeZone: string): 
  * A due card reminder becomes a notification once, keyed by the reminder row itself, and is marked
  * sent in the same pass (ADR-054) — so the sweep stays idempotent and no worker is needed.
  */
-async function reminderDrafts(userId: string, now: Date): Promise<Draft[]> {
+async function reminderDrafts(
+  userId: string,
+  now: Date,
+  options: SweepNotificationsOptions,
+): Promise<Draft[]> {
   const due = await dueReminders(userId, now);
   const drafts = due.map((reminder) => ({
     kind: "task" as const,
@@ -196,8 +200,24 @@ async function reminderDrafts(userId: string, now: Date): Promise<Draft[]> {
     href: reminder.href,
     dedupeKey: `reminder:${reminder.id}`,
   }));
-  for (const reminder of due) await markReminderSent(userId, reminder.id, now);
+  for (const reminder of due) {
+    // Optional delivery hook (ADR-149): Telegram reminders are pushed in the same pass that marks
+    // the reminder delivered, so a retry cannot send the same reminder twice.
+    if (options.onReminder) {
+      try {
+        await options.onReminder(reminder);
+      } catch {
+        // Delivery is best-effort; the in-app notification is still created and the reminder marked.
+      }
+    }
+    await markReminderSent(userId, reminder.id, now);
+  }
   return drafts;
+}
+
+export interface SweepNotificationsOptions {
+  /** Called once per due reminder before it is marked sent (used by the Telegram reminder job). */
+  onReminder?: (reminder: DueReminder) => Promise<void> | void;
 }
 
 /**
@@ -208,13 +228,14 @@ export async function sweepNotifications(
   userId: string,
   now: Date = new Date(),
   timeZone: string = DEFAULT_TIME_ZONE,
+  options: SweepNotificationsOptions = {},
 ): Promise<number> {
   const drafts = [
     ...(await taskDrafts(userId, now, timeZone)),
     ...(await habitDrafts(userId, now, timeZone)),
     ...(await jobDrafts(userId, now)),
     ...(await subscriptionDrafts(userId, now, timeZone)),
-    ...(await reminderDrafts(userId, now)),
+    ...(await reminderDrafts(userId, now, options)),
   ];
   if (drafts.length === 0) return 0;
 

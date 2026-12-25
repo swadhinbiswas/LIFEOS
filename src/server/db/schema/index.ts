@@ -14,3 +14,4 @@ export * from "./webhooks";
 export * from "./ai";
 export * from "./billing";
 export * from "./activity";
+export * from "./autopilot";
