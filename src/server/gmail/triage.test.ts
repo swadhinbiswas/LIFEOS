@@ -23,10 +23,12 @@ const { listJobApplications } = await import("@/server/career/applications");
 const { usageToday } = await import("@/server/ai/usage");
 const { heuristicTriage, listGmailDrafts, listTriagedMessages, triageGmailInbox } =
   await import("./triage");
-const { parseGmailMessage } = await import("./client");
+const { GmailApiError, parseGmailMessage } = await import("./client");
 
 const USER = "01HGMAIL00000000000000000001";
 const RETRY_USER = "01HGMAIL00000000000000000003";
+const FETCH_RETRY_USER = "01HGMAIL00000000000000000004";
+const NONRETRY_USER = "01HGMAIL00000000000000000005";
 
 class FakeTransport implements GmailTransport {
   drafts: Array<{ to: string; subject: string; body: string; threadId?: string | null }> = [];
@@ -35,11 +37,22 @@ class FakeTransport implements GmailTransport {
   addedLabels: Array<{ messageId: string; labelIds: string[] }> = [];
   labelListCalls = 0;
   failLabels = false;
+  getFailures = new Map<string, { status?: number; times: number }>();
   constructor(private messages: GmailMessageData[]) {}
   async listMessageIds(): Promise<string[]> {
     return this.messages.map((message) => message.id);
   }
   async getMessage(id: string): Promise<GmailMessageData> {
+    const failure = this.getFailures.get(id);
+    if (failure && failure.times > 0) {
+      failure.times -= 1;
+      throw failure.status === undefined
+        ? new Error("gmail network error")
+        : new GmailApiError(
+            `gmail api request failed with status ${failure.status}`,
+            failure.status,
+          );
+    }
     const found = this.messages.find((message) => message.id === id);
     if (!found) throw new Error(`missing fake message ${id}`);
     return found;
@@ -103,7 +116,7 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
   beforeAll(async () => {
     await migrate(db, { migrationsFolder: "./drizzle" });
     await db.insert(users).values(
-      [USER, RETRY_USER].map((id) => ({
+      [USER, RETRY_USER, FETCH_RETRY_USER, NONRETRY_USER].map((id) => ({
         id,
         email: `${id.toLowerCase()}@example.test`,
         name: "Gmail User",
@@ -519,5 +532,77 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
     expect(JSON.parse(row?.tags ?? "[]")).toEqual(["deadline", "task-created"]);
     const board = await ensureSystemTasksBoard(RETRY_USER);
     expect((await getBoard(RETRY_USER, board.id)).cards).toHaveLength(1);
+  });
+
+  it("signals retry for transient message fetch failures and retries only unprocessed mail", async () => {
+    const transport = new FakeTransport([
+      message({
+        id: "m-fetch-good",
+        from: "billing@vendor.test",
+        subject: "Invoice due by 2026-12-31",
+        snippet: "Please submit by 2026-12-31.",
+        bodyText: "Deadline: submit by 2026-12-31.",
+        receivedAt: new Date("2026-12-25T14:00:00.000Z"),
+      }),
+      message({
+        id: "m-fetch-bad",
+        from: "friend@example.test",
+        fromName: "Friend",
+        subject: "Quick question",
+        snippet: "Are you free for coffee tomorrow?",
+        bodyText: "Are you free for coffee tomorrow?",
+        receivedAt: new Date("2026-12-25T13:30:00.000Z"),
+      }),
+    ]);
+    transport.getFailures.set("m-fetch-bad", { status: 500, times: 1 });
+    const first = await triageGmailInbox(FETCH_RETRY_USER, {
+      transport,
+      model: null,
+      now: new Date("2026-12-25T14:05:00.000Z"),
+    });
+    expect(first).toMatchObject({
+      ok: false,
+      skipped: "1 message fetch(es) failed",
+      processed: 1,
+      failures: 1,
+    });
+
+    const second = await triageGmailInbox(FETCH_RETRY_USER, {
+      transport,
+      model: null,
+      now: new Date("2026-12-25T14:06:00.000Z"),
+    });
+    expect(second).toMatchObject({ ok: true, processed: 1, failures: 0 });
+    const board = await ensureSystemTasksBoard(FETCH_RETRY_USER);
+    // One task each for the two messages; the already-processed first message was not duplicated.
+    expect((await getBoard(FETCH_RETRY_USER, board.id)).cards).toHaveLength(2);
+    expect(await listTriagedMessages(FETCH_RETRY_USER)).toHaveLength(2);
+  });
+
+  it("does not fail the whole pass for a permanent 404 message fetch", async () => {
+    const transport = new FakeTransport([
+      message({
+        id: "m-gone",
+        from: "friend@example.test",
+        subject: "Vanished message",
+        snippet: "Are you there?",
+        bodyText: "Are you there?",
+        receivedAt: new Date("2026-12-25T14:00:00.000Z"),
+      }),
+    ]);
+    transport.getFailures.set("m-gone", { status: 404, times: 1 });
+    const result = await triageGmailInbox(NONRETRY_USER, {
+      transport,
+      model: null,
+      now: new Date("2026-12-25T14:05:00.000Z"),
+    });
+    expect(result).toMatchObject({ ok: true, processed: 0, failures: 1 });
+    expect(result.skipped).toBeUndefined();
+    const retried = await triageGmailInbox(NONRETRY_USER, {
+      transport,
+      model: null,
+      now: new Date("2026-12-25T14:06:00.000Z"),
+    });
+    expect(retried).toMatchObject({ ok: true, processed: 1, failures: 0 });
   });
 });

@@ -4077,3 +4077,32 @@ tag?)` filters by exact JSON tag value), and the dashboard shows tag chips next 
     intervention or cache corruption; deleted messages still fail after the single retry.
   - Tests use a label-validating fake transport that rejects stale ids and prove cache refresh,
     label recreation and one-retry recovery.
+
+---
+
+## ADR-161 — Retry transient Gmail message-fetch failures within the triage job
+
+- **Context:** The review noted that `triageGmailInbox` caught every per-message error inside its
+  loop, incremented `failures`, and returned `ok: true`; the `email.triage` handler therefore
+  succeeded and waited for the next 15-minute schedule to retry. A transient Gmail API 5xx/429 or
+  network error should feed the queue's existing exponential-backoff retry instead, while a
+  permanently missing message (404) or malformed request should not keep a job failing.
+- **Decision:**
+  - **Classify per-message errors using `GmailApiError.status`** (introduced in ADR-160):
+    `408`, `429`, `>=500`, or non-HTTP/network/DB errors are **retryable**; `400`/`401`/`403`/`404`
+    are non-retryable and only increment the existing `failures` count.
+  - **After the loop, if any retryable failure occurred, return `ok: false` with a clear
+    `skipped` reason** (`"N message fetch(es) failed"`) while still returning the counts from
+    messages processed in that pass. The `email.triage` handler already throws on `ok: false`
+    (ADR-159), so the queue retries with its normal 60s/5m/30m backoff.
+  - **Retries are safe and incremental:** already-processed messages have `processed_at` and are
+    skipped; actions use per-message dedupe keys (including ADR-159 duplicate result recovery), so
+    only the failed message is retried and nothing is duplicated.
+  - **No transport API change:** the existing `GmailApiError` carries status; raw network failures
+    fall through as retryable by default, while permanent 4xx responses avoid pointless retries.
+- **Consequences:**
+  - A transient failure is retried in ~1 minute by the queue instead of waiting up to 15 minutes
+    for the next schedule; after `max_attempts` the job becomes dead and visible in errors, while
+    the next scheduled tick still gets a fresh chance.
+  - A permanently bad/missing single message does not fail the whole job or block new mail; its
+    failure is counted/logged and its row remains unprocessed for a later successful fetch.

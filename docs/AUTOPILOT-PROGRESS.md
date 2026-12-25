@@ -2,7 +2,7 @@
 
 > Read this first every session. Work on branch `feat/autopilot-24-7`. One small feature at a time;
 > never merge to `master`, never deploy to production, never use real accounts/data.
-> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-160).
+> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-161).
 
 ## Build order
 
@@ -243,3 +243,18 @@
   No route/component changes, so prior e2e remains valid and was not re-run.
 - Blocked on owner keys still: live Gmail label/recovery smoke test; all paths covered with fake
   transports/DB tests. Next: user review/merge decision; optional real-key smoke tests.
+
+### 2026-12-25 — session 9 (complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 8.
+- Built **incremental Gmail fetch retry (ADR-161)** from the review observation: classify
+  per-message errors via `GmailApiError.status` (408/429/5xx/network/DB retryable; 400/401/403/404
+  non-retryable); after a partial pass with retryable failures, return `ok:false` with counts and
+  `"N message fetch(es) failed"` so `email.triage` retries via queue backoff; processed messages
+  are skipped and never duplicated. Tests cover transient 500 retry after partial pass and
+  permanent 404 pass behavior.
+- Gate green: typecheck, lint, format:check, **838 unit tests (120 files)**, 9/9 evals, build.
+  No route/component changes, prior e2e remains valid and was not re-run.
+- Blocked on owner keys still: live Gmail label/fetch smoke tests; fake transport and DB tests
+  cover all paths. Next: user review/merge decision; optional real-key smoke tests or POST-based
+  OAuth connect hardening.

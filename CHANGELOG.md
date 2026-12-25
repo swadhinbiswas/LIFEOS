@@ -63,10 +63,15 @@ this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
   executed Gmail auto-actions restore links/tags on retry; LinkedIn API version is configurable
   (`LINKEDIN_API_VERSION`, default `202611`); terminal jobs are pruned daily; worker HTTP timeout
   raised to 5 minutes.
+- **Incremental Gmail fetch retry (ADR-161)** — transient per-message fetch failures (429/5xx/
+  network) now return `ok:false` so the job queue retries with backoff; permanent 4xx responses
+  (e.g. deleted message) are counted without failing the pass, and already-processed messages are
+  skipped on retry.
 
 ### Security
 
-- Autopilot OAuth tokens encrypted at rest; Gmail read/draft scopes only; signed expiring OAuth
+- Autopilot OAuth tokens encrypted at rest; Gmail defaults to read/draft scopes and requests
+  `gmail.modify` only through the explicit opt-in label write-back flow; signed expiring OAuth
   state with encrypted PKCE verifier; Telegram webhook secret checked in constant time; email text
   wrapped as untrusted data; daily AI run/cost ceilings for copilot and autopilot.
 

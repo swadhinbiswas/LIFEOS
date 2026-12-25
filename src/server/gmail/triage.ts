@@ -15,7 +15,12 @@ import { gmail_drafts, gmail_messages } from "@/server/db/schema";
 import { getAiPrefs, getTimeZone } from "@/server/settings";
 
 import { runGmailAutoAction } from "./auto-action";
-import { createGmailTransport, type GmailMessageData, type GmailTransport } from "./client";
+import {
+  GmailApiError,
+  createGmailTransport,
+  type GmailMessageData,
+  type GmailTransport,
+} from "./client";
 import { getGmailAccessToken, getGmailConnectionView } from "./connections";
 import { applyLabelsToMessage, gmailLabelName } from "./labels";
 import { isEmailTag, serializeEmailTags, tagsForTriage, type EmailTag } from "./tags";
@@ -755,6 +760,7 @@ export async function triageGmailInbox(
   }
 
   const totals: TriageSummary = { ...empty };
+  let retryableFailures = 0;
   for (const id of ids.slice(0, options.maxMessages ?? 20)) {
     try {
       const message = await transport.getMessage(id);
@@ -776,9 +782,21 @@ export async function triageGmailInbox(
       totals.labelsApplied += counts.labelsApplied;
       totals.aiUsed += counts.aiUsed;
       totals.failures += counts.failures;
-    } catch {
+    } catch (error) {
       totals.failures += 1;
+      // ADR-161: transient Gmail/network/DB failures feed the queue retry; permanent 4xx
+      // (missing/malformed message) are counted but do not fail the pass.
+      const status = error instanceof GmailApiError ? error.status : null;
+      const retryable = status === null || status === 408 || status === 429 || status >= 500;
+      if (retryable) retryableFailures += 1;
     }
+  }
+  if (retryableFailures > 0) {
+    return {
+      ...totals,
+      ok: false,
+      skipped: `${retryableFailures} message fetch(es) failed`,
+    };
   }
   return totals;
 }
