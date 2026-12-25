@@ -14,7 +14,7 @@ const { migrate } = await import("drizzle-orm/libsql/migrator");
 const { eq } = await import("drizzle-orm");
 const { db } = await import("@/server/db");
 const { createTask } = await import("@/server/api/v1/cards");
-const { notifications, users } = await import("@/server/db/schema");
+const { autopilot_jobs, notifications, users } = await import("@/server/db/schema");
 const { createTelegramLinkCode, consumeTelegramLinkCode } = await import("@/server/telegram");
 const { getAutopilotDashboard } = await import("./dashboard");
 const { jobHandlers } = await import("./handlers");
@@ -72,6 +72,18 @@ describe("autopilot pipeline and dashboard (ADR-146/149/151)", () => {
     });
     const code = await createTelegramLinkCode(USER, NOW);
     await consumeTelegramLinkCode(code.code, CHAT, "pipeline", NOW);
+    await db.insert(autopilot_jobs).values({
+      id: "old-dead-job",
+      user_id: USER,
+      kind: "test.old",
+      status: "dead",
+      attempts: 3,
+      max_attempts: 3,
+      run_at: new Date("2026-10-01T00:00:00.000Z"),
+      finished_at: new Date("2026-10-01T00:05:00.000Z"),
+      created_at: new Date("2026-10-01T00:00:00.000Z"),
+      updated_at: new Date("2026-10-01T00:05:00.000Z"),
+    });
   });
 
   it("runs a tick end to end: scheduler enqueues, handler runs, Telegram mock receives, dedupe works", async () => {
@@ -86,6 +98,12 @@ describe("autopilot pipeline and dashboard (ADR-146/149/151)", () => {
 
     const rows = await db.select().from(notifications).where(eq(notifications.user_id, USER));
     expect(rows.some((row) => row.title.startsWith("Morning brief"))).toBe(true);
+    // UTC minute 0 tick also prunes terminal jobs older than 30 days (ADR-159).
+    const oldJob = await db
+      .select()
+      .from(autopilot_jobs)
+      .where(eq(autopilot_jobs.id, "old-dead-job"));
+    expect(oldJob).toHaveLength(0);
 
     const second = await runAutopilotTick({ now: NOW, handlers: jobHandlers(), workerId: "test" });
     expect(second.results.filter((result) => result.kind === "digest.morning")).toHaveLength(0);

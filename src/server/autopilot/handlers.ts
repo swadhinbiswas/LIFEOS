@@ -46,11 +46,13 @@ export function jobHandlers(): JobHandlers {
 
     "email.triage": async (ctx) => {
       const result = await triageGmailInbox(ctx.userId, { now: ctx.now });
+      // Transport/list failures return ok:false + skipped: the job must throw so the queue
+      // retries them, before the genuine-skip branch below (ADR-159).
+      if (!result.ok) throw new Error(result.skipped ?? "gmail triage failed");
       if (result.skipped) {
         await ctx.log("info", `email triage skipped: ${result.skipped}`);
         return { note: `skipped: ${result.skipped}` };
       }
-      if (!result.ok) throw new Error(result.skipped ?? "gmail triage failed");
       await ctx.log(
         "info",
         `triaged ${result.processed} email(s): ${result.tasksCreated} task(s), ${result.jobUpdates} job update(s), ${result.draftsCreated} draft(s), ${result.tagged} tagged, ${result.labelsApplied} label write-back(s), ai=${result.aiUsed}, failures=${result.failures}`,

@@ -21,6 +21,7 @@ const { syncTriagedGmailLabels } = await import("./relabel");
 const USER = "01HRELABEL00000000000000001";
 const OTHER = "01HRELABEL00000000000000002";
 const FAIL_USER = "01HRELABEL00000000000000003";
+const WINDOW_USER = "01HRELABEL00000000000000004";
 const NOW = new Date("2026-12-25T10:00:00.000Z");
 
 class LabelTransport implements GmailTransport {
@@ -91,7 +92,7 @@ describe("manual Gmail label sync for already-triaged mail (ADR-158)", () => {
   beforeAll(async () => {
     await migrate(db, { migrationsFolder: "./drizzle" });
     await db.insert(users).values(
-      [USER, OTHER, FAIL_USER].map((id) => ({
+      [USER, OTHER, FAIL_USER, WINDOW_USER].map((id) => ({
         id,
         email: `${id.toLowerCase()}@example.test`,
         name: id,
@@ -273,5 +274,49 @@ describe("manual Gmail label sync for already-triaged mail (ADR-158)", () => {
     });
     expect(retry).toEqual({ ok: true, eligible: 0, labeled: 0, failures: 0, remaining: 0 });
     expect(transport.added).toEqual([]);
+  });
+
+  it("does not let 200 already-acted newer messages hide an older eligible message", async () => {
+    // 200 newest rows already have gmail:labels actions; the oldest (index 200) has none.
+    const messageRows = Array.from({ length: 201 }, (_, index) => ({
+      id: `win-msg-${index}`,
+      user_id: WINDOW_USER,
+      gmail_id: `g-win-${index}`,
+      received_at: new Date(NOW.getTime() - index * 1_000),
+      tags: JSON.stringify(["skipped"]),
+      processed_at: NOW,
+    }));
+    const actionRows = Array.from({ length: 200 }, (_, index) => ({
+      id: `win-act-${index}`,
+      user_id: WINDOW_USER,
+      action: "data.tag",
+      source: "gmail",
+      classification: "auto",
+      status: "executed",
+      summary: "pre-existing label action",
+      payload: JSON.stringify({ destination: "gmail" }),
+      dedupe_key: `gmail:labels:g-win-${index}`,
+    }));
+    for (let offset = 0; offset < messageRows.length; offset += 50) {
+      await db.insert(gmail_messages).values(messageRows.slice(offset, offset + 50));
+    }
+    for (let offset = 0; offset < actionRows.length; offset += 50) {
+      await db.insert(autopilot_actions).values(actionRows.slice(offset, offset + 50));
+    }
+
+    const transport = new LabelTransport();
+    const result = await syncTriagedGmailLabels(WINDOW_USER, {
+      transport,
+      labelWriteBack: true,
+      now: NOW,
+    });
+    expect(result).toEqual({
+      ok: true,
+      eligible: 1,
+      labeled: 1,
+      failures: 0,
+      remaining: 0,
+    });
+    expect(transport.added).toEqual([{ messageId: "g-win-200", labelIds: [expect.any(String)] }]);
   });
 });

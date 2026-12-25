@@ -23,6 +23,8 @@ export interface GmailAutoActionResult {
   ok: boolean;
   duplicate: boolean;
   result?: unknown;
+  /** Existing row status when a dedupe key was already present (ADR-159 retry recovery). */
+  existingStatus?: string;
 }
 
 export async function runGmailAutoAction(
@@ -39,7 +41,22 @@ export async function runGmailAutoAction(
     now: input.now,
     timeZone: input.timeZone,
   });
-  if (!evaluated.created) return { ok: false, duplicate: true };
+  if (!evaluated.created) {
+    let previous: unknown;
+    if (evaluated.row.result) {
+      try {
+        previous = JSON.parse(evaluated.row.result) as unknown;
+      } catch {
+        previous = undefined;
+      }
+    }
+    return {
+      ok: false,
+      duplicate: true,
+      existingStatus: evaluated.row.status,
+      ...(previous === undefined ? {} : { result: previous }),
+    };
+  }
   if (!evaluated.mayExecute) {
     // Auto actions should never queue; if policy ever changes, leaving it queued is the safe outcome.
     return { ok: false, duplicate: false };

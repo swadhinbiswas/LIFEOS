@@ -125,6 +125,12 @@ const envSchema = z
     LINKEDIN_CLIENT_ID: z.string().min(1).optional(),
     LINKEDIN_CLIENT_SECRET: z.string().min(1).optional(),
     LINKEDIN_REDIRECT_URI: z.url().optional(),
+    // ADR-159: LinkedIn versioned Posts API header (YYYYMM). Defaults to 202611; update when
+    // LinkedIn sunsets a version.
+    LINKEDIN_API_VERSION: z
+      .string()
+      .regex(/^\d{4}(0[1-9]|1[0-2])$/u, "use YYYYMM")
+      .optional(),
     // Operator emergency stop for the whole autopilot (per-user kill switch is in settings).
     AUTOPILOT_KILL_SWITCH: z
       .enum(["true", "false"])

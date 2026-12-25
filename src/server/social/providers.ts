@@ -4,6 +4,8 @@
  * token.
  */
 
+import { env } from "@/env";
+
 export const SOCIAL_PROVIDERS = ["x", "linkedin"] as const;
 export type SocialProvider = (typeof SOCIAL_PROVIDERS)[number];
 
@@ -40,7 +42,12 @@ export interface SocialTransport {
 }
 
 const TIMEOUT_MS = 15_000;
-const LINKEDIN_API_VERSION = "202401";
+/** LinkedIn monthly API versions are supported for at least a year; keep this current (ADR-159). */
+export const DEFAULT_LINKEDIN_API_VERSION = "202611";
+
+export function linkedinApiVersion(): string {
+  return env.LINKEDIN_API_VERSION ?? DEFAULT_LINKEDIN_API_VERSION;
+}
 
 async function publishX(input: SocialPublishInput): Promise<{ externalPostId: string }> {
   const response = await fetch("https://api.x.com/2/tweets", {
@@ -77,7 +84,7 @@ async function publishLinkedIn(input: SocialPublishInput): Promise<{ externalPos
     headers: {
       authorization: `Bearer ${input.accessToken}`,
       "content-type": "application/json",
-      "LinkedIn-Version": LINKEDIN_API_VERSION,
+      "LinkedIn-Version": linkedinApiVersion(),
       "X-Restli-Protocol-Version": "2.0.0",
     },
     body: JSON.stringify({
@@ -109,7 +116,7 @@ async function deleteLinkedIn(input: SocialDeleteInput): Promise<void> {
       method: "DELETE",
       headers: {
         authorization: `Bearer ${input.accessToken}`,
-        "LinkedIn-Version": LINKEDIN_API_VERSION,
+        "LinkedIn-Version": linkedinApiVersion(),
         "X-Restli-Protocol-Version": "2.0.0",
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),

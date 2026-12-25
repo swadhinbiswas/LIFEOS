@@ -81,6 +81,7 @@ services:
       LINKEDIN_CLIENT_ID: "${LINKEDIN_CLIENT_ID:-}"
       LINKEDIN_CLIENT_SECRET: "${LINKEDIN_CLIENT_SECRET:-}"
       LINKEDIN_REDIRECT_URI: "${LINKEDIN_REDIRECT_URI:-}"
+      LINKEDIN_API_VERSION: "${LINKEDIN_API_VERSION:-}"
     volumes:
       # The named volume is the whole point. A SQLite file on an anonymous layer is deleted with the
       # container, which is a very quiet way to lose a year of habit history.

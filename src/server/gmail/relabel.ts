@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, like } from "drizzle-orm";
+import { and, desc, eq, isNotNull, notExists, sql } from "drizzle-orm";
 
 import { db } from "@/server/db";
 import { autopilot_actions, gmail_messages } from "@/server/db/schema";
@@ -70,32 +70,39 @@ export async function syncTriagedGmailLabels(
   if (!capability) return empty("labels_off");
 
   const limit = Math.min(100, Math.max(1, options.limit ?? 25));
-  const [rows, existing] = await Promise.all([
-    db
-      .select()
-      .from(gmail_messages)
-      .where(and(eq(gmail_messages.user_id, userId), isNotNull(gmail_messages.processed_at)))
-      .orderBy(desc(gmail_messages.received_at))
-      .limit(200),
-    db
-      .select({ dedupeKey: autopilot_actions.dedupe_key })
-      .from(autopilot_actions)
-      .where(
-        and(
-          eq(autopilot_actions.user_id, userId),
-          eq(autopilot_actions.action, "data.tag"),
-          like(autopilot_actions.dedupe_key, "gmail:labels:%"),
-        ),
+  // Filter acted messages and taggable rows in SQL *before* the window: excluding after
+  // `.limit(200)` let newer labeled mail hide older eligible mail forever (ADR-159).
+  const alreadyActed = db
+    .select({ one: sql`1` })
+    .from(autopilot_actions)
+    .where(
+      and(
+        eq(autopilot_actions.user_id, userId),
+        eq(autopilot_actions.action, "data.tag"),
+        eq(autopilot_actions.dedupe_key, sql`'gmail:labels:' || ${gmail_messages.gmail_id}`),
       ),
-  ]);
-  const acted = new Set(existing.map((row) => row.dedupeKey).filter(Boolean));
+    );
+  const hasTaggableFields = sql`(${gmail_messages.tags} not in ('', '[]') or ${gmail_messages.triage_category} is not null or ${gmail_messages.card_id} is not null or ${gmail_messages.application_id} is not null or ${gmail_messages.draft_id} is not null)`;
+  const rows = await db
+    .select()
+    .from(gmail_messages)
+    .where(
+      and(
+        eq(gmail_messages.user_id, userId),
+        isNotNull(gmail_messages.processed_at),
+        hasTaggableFields,
+        notExists(alreadyActed),
+      ),
+    )
+    .orderBy(desc(gmail_messages.received_at))
+    .limit(200);
   const eligible = rows
     .map((row) => ({
       row,
       key: `gmail:labels:${row.gmail_id}`,
       tags: deriveTagsForStoredMessage(row),
     }))
-    .filter((entry) => entry.tags.length > 0 && !acted.has(entry.key));
+    .filter((entry) => entry.tags.length > 0);
   const batch = eligible.slice(0, limit);
   const timeZone = await getTimeZone(userId);
   let labeled = 0;

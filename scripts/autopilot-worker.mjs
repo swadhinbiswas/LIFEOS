@@ -35,7 +35,9 @@ async function tick() {
   try {
     const response = await fetch(`${APP_URL}/api/cron/autopilot`, {
       headers: { authorization: `Bearer ${SECRET}` },
-      signal: AbortSignal.timeout(30_000),
+      // A full batch can run several jobs (each up to its own 60s handler timeout); 5 minutes
+      // avoids aborting a healthy tick at 30 seconds (ADR-159).
+      signal: AbortSignal.timeout(300_000),
     });
     if (!response.ok) {
       console.error(`[autopilot-worker] tick failed with HTTP ${response.status}`);

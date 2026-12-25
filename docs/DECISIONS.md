@@ -4016,3 +4016,39 @@ tag?)` filters by exact JSON tag value), and the dashboard shows tag chips next 
     processed (each call picks the newest unlabeled eligible rows); the UI reports counts.
   - If a message's label sync failed, the failed action is visible in activity/errors and a future
     explicit retry mechanism would need its own decision; it is not silently re-run here.
+
+---
+
+## ADR-159 — Review corrections: backfill window, triage retry order, duplicate recovery, LinkedIn version
+
+- **Context:** A full review of the autopilot branch found correctness and maintainability issues
+  that tests did not cover: the manual label backfill applied its 200-row window before excluding
+  already-acted messages (older eligible mail could become invisible after enough newer rows); the
+  `email.triage` handler checked `skipped` before `ok === false`, so a Gmail list failure was
+  reported as a successful skip instead of retrying; the shared Gmail auto-action helper returned
+  no result on duplicate, so crash/retry recovery lost the created card/draft links and action
+  tags; LinkedIn's versioned Posts API used a stale hardcoded `202401` header; finished job logs
+  were never pruned by the runtime; and the worker's 30 s HTTP abort was shorter than a full
+  batch of jobs.
+- **Decision:**
+  - **Backfill filters acted messages in SQL before the window** (`NOT EXISTS` against
+    `gmail:labels:<gmailId>` plus a tags/triage prefilter), so each click advances to older
+    eligible messages even beyond 200 processed rows; regression test seeds 200 acted newer rows
+    and one older unlabeled row.
+  - **`email.triage` throws on `ok === false` before the skipped branch** (transport/list failure
+    retries via queue); genuine skips (`not_connected`, `needs_reconnect`) still return a note.
+    A mocked-handler test pins both paths.
+  - **`runGmailAutoAction` returns the existing action's parsed `result` and `existingStatus` on a
+    duplicate dedupe key**, and triage reuses executed results to restore `card_id` /
+    `application_id` / `draft_id` and action tags on retry without counting duplicates as new.
+  - **LinkedIn API version is `LINKEDIN_API_VERSION` (YYYYMM format) with documented default
+    `202611`**; operators can update it when LinkedIn sunsets a version. Official X/LinkedIn wire
+    requests are now covered by fetch-stub provider tests (publish, delete, headers, errors).
+  - **`runAutopilotTick` prunes finished jobs older than 30 days once an hour** (UTC minute 0) so
+    queue/log tables stay bounded; **the Docker worker HTTP abort is 5 minutes**, matching a full
+    job batch rather than aborting at 30 seconds.
+- **Consequences:**
+  - All corrections are covered by tests where feasible (backfill window, mocked handler retry,
+    retry recovery, social wire requests); prune wiring and worker timeout are small and verified
+    via existing tests/smoke run.
+  - Stale LinkedIn versions now fail with a clear env update path rather than a hidden hardcode.

@@ -500,6 +500,13 @@ async function processMessage(
           counts.tasksCreated += 1;
           taskApplied = true;
         }
+      } else if (action.duplicate && action.existingStatus === "executed") {
+        // Retry after a partial run: restore the link/tag from the already-executed action.
+        const result = action.result as { cardId?: string } | undefined;
+        if (result?.cardId) {
+          cardId = result.cardId;
+          taskApplied = true;
+        }
       }
     } catch {
       counts.failures += 1;
@@ -535,6 +542,9 @@ async function processMessage(
         if (action.ok) {
           applicationId = match.applicationId;
           counts.jobUpdates += 1;
+          jobApplied = true;
+        } else if (action.duplicate && action.existingStatus === "executed") {
+          applicationId = match.applicationId;
           jobApplied = true;
         }
       } else if (match) {
@@ -601,6 +611,12 @@ async function processMessage(
         draftRowId = result?.draftId ?? draftRowId;
         if (draftRowId) {
           counts.draftsCreated += 1;
+          draftApplied = true;
+        }
+      } else if (action.duplicate && action.existingStatus === "executed") {
+        const result = action.result as { draftId?: string } | undefined;
+        if (result?.draftId) {
+          draftRowId = result.draftId;
           draftApplied = true;
         }
       }

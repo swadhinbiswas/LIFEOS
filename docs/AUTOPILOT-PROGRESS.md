@@ -2,7 +2,7 @@
 
 > Read this first every session. Work on branch `feat/autopilot-24-7`. One small feature at a time;
 > never merge to `master`, never deploy to production, never use real accounts/data.
-> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-158).
+> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-159).
 
 ## Build order
 
@@ -201,3 +201,31 @@
   idempotency.
 - Next: user review/merge decision; optional follow-up is real-key smoke tests once keys exist
   (no further planned code follow-up left in the backlog).
+
+### 2026-12-25 — session 7 (code review pass, complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 6.
+- Conducted a correctness/security/concurrency/test review of the full branch delta vs master.
+  Findings + fixes recorded in ADR-159 before code:
+  - **Relabel window bug (fixed):** acted-message filtering now happens in SQL before the 200-row
+    window (plus taggable-row prefilter); test seeds 200 acted newer rows + 1 older eligible row.
+  - **Triage handler retry order (fixed):** `email.triage` now throws on `ok:false` before the
+    skipped branch, so Gmail list failures retry via the queue; mocked-handler tests pin failure,
+    genuine skip and success.
+  - **Duplicate auto-action recovery (fixed):** `runGmailAutoAction` returns the existing parsed
+    result/status; triage restores card/job/draft links and action tags after a partial-run retry
+    without duplicating actions/tasks; regression test covers pre-existing task action.
+  - **LinkedIn API version (fixed):** replaced stale `202401` with `LINKEDIN_API_VERSION` (YYYYMM,
+    default `202611`) + env docs/compose; fetch-stub wire tests now cover official X and LinkedIn
+    publish/delete requests, headers and status-only errors.
+  - **Job/log growth (fixed):** `runAutopilotTick` prunes terminal jobs older than 30 days at UTC
+    minute 0 (best-effort); pipeline test proves an old dead job is removed.
+  - **Worker abort (fixed):** HTTP timeout raised from 30s to 5 minutes to cover a full batch.
+- Non-blocking observations recorded for future work: per-message Gmail fetch failures remain
+  best-effort within a pass; a Gmail label deleted remotely leaves a stale cached id until a future
+  refresh feature; OAuth connect start is a GET (state + consent screen protect it, a POST start
+  would be stricter); real-key smoke tests still pending owner keys.
+- Gate green: typecheck, lint, format:check, **835 unit tests (120 files)**, 9/9 evals, build,
+  `docker compose config`, script syntax checks; no route/component changes so prior e2e remains
+  valid and was not re-run.
+- Next: user review/merge decision; optional real-key smoke tests once keys are available.

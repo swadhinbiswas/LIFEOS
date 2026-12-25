@@ -16,6 +16,7 @@ const { migrate } = await import("drizzle-orm/libsql/migrator");
 const { eq } = await import("drizzle-orm");
 const { db } = await import("@/server/db");
 const { autopilot_actions, gmail_messages, users } = await import("@/server/db/schema");
+const { createTask } = await import("@/server/api/v1/cards");
 const { getBoard, ensureSystemTasksBoard } = await import("@/server/boards");
 const { createJob } = await import("@/server/career");
 const { listJobApplications } = await import("@/server/career/applications");
@@ -25,6 +26,7 @@ const { heuristicTriage, listGmailDrafts, listTriagedMessages, triageGmailInbox 
 const { parseGmailMessage } = await import("./client");
 
 const USER = "01HGMAIL00000000000000000001";
+const RETRY_USER = "01HGMAIL00000000000000000003";
 
 class FakeTransport implements GmailTransport {
   drafts: Array<{ to: string; subject: string; body: string; threadId?: string | null }> = [];
@@ -100,13 +102,15 @@ const fakeModel = (text: string, capture?: (prompt: string) => void) =>
 describe("gmail parsing, triage and drafts (ADR-148)", () => {
   beforeAll(async () => {
     await migrate(db, { migrationsFolder: "./drizzle" });
-    await db.insert(users).values({
-      id: USER,
-      email: "gmail-user@example.test",
-      name: "Gmail User",
-      created_at: new Date(),
-      updated_at: new Date(),
-    });
+    await db.insert(users).values(
+      [USER, RETRY_USER].map((id) => ({
+        id,
+        email: `${id.toLowerCase()}@example.test`,
+        name: "Gmail User",
+        created_at: new Date(),
+        updated_at: new Date(),
+      })),
+    );
   });
 
   it("parses a Gmail API payload into the small shape triage needs", () => {
@@ -467,5 +471,53 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
     });
     const skipped = await triageGmailInbox(other);
     expect(skipped).toMatchObject({ ok: true, skipped: "not_connected", processed: 0 });
+  });
+
+  it("recovers links and action tags when a previous partial run already executed an action", async () => {
+    // Simulate a crash after the task action executed but before gmail_messages was updated.
+    const existingCard = await createTask(RETRY_USER, { title: "Already created task" });
+    await db.insert(autopilot_actions).values({
+      id: "retry-task-action",
+      user_id: RETRY_USER,
+      action: "task.create",
+      source: "gmail",
+      classification: "auto",
+      status: "executed",
+      summary: "Pre-existing task action",
+      payload: JSON.stringify({ gmailId: "m-retry" }),
+      result: JSON.stringify({ cardId: existingCard.id }),
+      dedupe_key: "gmail:task:m-retry",
+    });
+    const transport = new FakeTransport([
+      message({
+        id: "m-retry",
+        from: "billing@vendor.test",
+        fromName: "Vendor",
+        subject: "Invoice due by 2026-12-31",
+        snippet: "Please submit by 2026-12-31.",
+        bodyText: "Deadline: submit by 2026-12-31.",
+        receivedAt: new Date("2026-12-25T13:00:00.000Z"),
+      }),
+    ]);
+    const result = await triageGmailInbox(RETRY_USER, {
+      transport,
+      model: null,
+      now: new Date("2026-12-25T13:05:00.000Z"),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      processed: 1,
+      tasksCreated: 0,
+      tagged: 1,
+      failures: 0,
+    });
+    const [row] = await db
+      .select()
+      .from(gmail_messages)
+      .where(eq(gmail_messages.gmail_id, "m-retry"));
+    expect(row?.card_id).toBe(existingCard.id);
+    expect(JSON.parse(row?.tags ?? "[]")).toEqual(["deadline", "task-created"]);
+    const board = await ensureSystemTasksBoard(RETRY_USER);
+    expect((await getBoard(RETRY_USER, board.id)).cards).toHaveLength(1);
   });
 });

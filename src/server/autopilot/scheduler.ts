@@ -14,7 +14,13 @@ import {
   users,
 } from "@/server/db/schema";
 
-import { enqueueJob, processDueJobs, type JobHandlers, type ProcessResult } from "./jobs";
+import {
+  enqueueJob,
+  processDueJobs,
+  pruneFinishedJobs,
+  type JobHandlers,
+  type ProcessResult,
+} from "./jobs";
 import { isPaused, resolveSettingsRow, type AutopilotSettings } from "./settings";
 
 /**
@@ -208,6 +214,16 @@ export async function runAutopilotTick(options: TickOptions): Promise<TickResult
       return { skip: false };
     },
   });
+
+  // Once an hour (UTC minute 0) prune terminal jobs/logs older than 30 days so the queue tables
+  // stay bounded; cleanup is best-effort and never blocks the tick (ADR-159).
+  if (now.getUTCMinutes() === 0) {
+    try {
+      await pruneFinishedJobs(now, 30);
+    } catch {
+      // Cleanup must not turn a healthy autopilot tick into a failed one.
+    }
+  }
 
   return {
     disabled: false,
