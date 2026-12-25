@@ -5,6 +5,7 @@ import { decryptSecret, encryptSecret, isEncryptionConfigured } from "@/server/a
 import { db } from "@/server/db";
 import { gmail_connections } from "@/server/db/schema";
 
+import { hasGmailLabelWriteBack } from "./client";
 import { gmailOAuthReady, refreshGmailToken, type GmailTokens } from "./oauth";
 
 /**
@@ -19,6 +20,8 @@ export interface GmailConnectionView {
   email: string | null;
   status: "connected" | "needs_reconnect" | null;
   scopes: string[];
+  /** True only when the connection explicitly granted `gmail.modify` (ADR-157). */
+  labelWriteBack: boolean;
   connectedAt: string | null;
 }
 
@@ -70,12 +73,14 @@ export async function getGmailConnectionView(userId: string): Promise<GmailConne
     .from(gmail_connections)
     .where(eq(gmail_connections.user_id, userId))
     .limit(1);
+  const scopes = row ? row.scopes.split(/\s+/u).filter(Boolean) : [];
   return {
     connected: Boolean(row),
     configured: gmailOAuthReady(),
     email: row?.email ?? null,
     status: row ? (row.status === "needs_reconnect" ? "needs_reconnect" : "connected") : null,
-    scopes: row ? row.scopes.split(/\s+/u).filter(Boolean) : [],
+    scopes,
+    labelWriteBack: hasGmailLabelWriteBack(scopes),
     connectedAt: row ? row.created_at.toISOString() : null,
   };
 }
@@ -128,12 +133,15 @@ export async function getGmailAccessToken(
     const refreshToken = decryptSecret(row.refresh_token_encrypted);
     const refreshFn = options.refresh ?? refreshGmailToken;
     const tokens = await refreshFn(refreshToken);
+    const existingScopes = row.scopes.split(/\s+/u).filter(Boolean);
     await saveGmailConnection(userId, {
       email: row.email,
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken ?? refreshToken,
       expiresAt: tokens.expiresAt,
-      scopes: tokens.scopes,
+      // A refresh response often omits `scope`; keep the stored granted scopes so an opted-in
+      // `gmail.modify` connection does not silently lose label write-back (ADR-157).
+      scopes: tokens.scopes.length > 0 ? tokens.scopes : existingScopes,
     });
     return { ok: true, accessToken: tokens.accessToken };
   } catch {

@@ -27,7 +27,10 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    const tokens = await exchangeGmailCode(code);
+    // The signed state records whether this flow explicitly requested label write-back; the
+    // connection stores the scopes Google actually granted (ADR-157).
+    const labelWriteBack = state.data?.scopeMode === "labels";
+    const tokens = await exchangeGmailCode(code, { labelWriteBack });
     const profile = await fetchGmailProfile(tokens.accessToken);
     await saveGmailConnection(session.user.id, {
       email: profile.email,

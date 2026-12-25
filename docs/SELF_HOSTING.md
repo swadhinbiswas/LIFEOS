@@ -205,9 +205,12 @@ safe. For local SQLite backups without Docker, run `pnpm backup` (or `node scrip
   `TELEGRAM_BOT_USERNAME` for t.me link deep links. On `/autopilot`, generate a one-time code and
   send `/start <code>` to the bot. Without the pair, generated digests/reminders are written to
   `.data/telegram-outbox` as a documented mock.
-- **Gmail:** set `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, optional `GMAIL_REDIRECT_URI`. Request
-  only `gmail.readonly` + `gmail.compose`; LifeOS creates drafts and never sends mail. Without the
-  pair the connect button is hidden and manual triage reports "not configured".
+- **Gmail:** set `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, optional `GMAIL_REDIRECT_URI`. Connect
+  first with the minimum scopes `gmail.readonly` + `gmail.compose`; LifeOS creates drafts and
+  never sends mail. The optional **Enable Gmail labels** button on `/autopilot` re-runs consent with
+  `gmail.modify` added so LifeOS can create `LifeOS/*` labels and add them to messages (add-only;
+  no archive/delete/read-marking). Without the pair the connect button is hidden and manual triage
+  reports "not configured".
 - **X / LinkedIn:** set the provider client id/secret pair and optional redirect URI. Only official
   APIs are called; publishing is policy-gated and allowlisted templates/accounts can auto-publish
   within the daily cap, with a delete-based undo window.

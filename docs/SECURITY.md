@@ -75,10 +75,13 @@ implied.
   messages and account/password changes always queue for the user's explicit decision.
 - **Untrusted content stays data.** Email bodies and model inputs are wrapped in
   `<untrusted_data>` with standing never-follow-instructions rules; triage validates model JSON and
-  falls back to deterministic heuristics. Gmail requests only `gmail.readonly` + `gmail.compose`
-  (no send scope); replies are drafts, never sent. Email organisation tags are stored locally in
-  LifeOS (`gmail_messages.tags`) and never modify Gmail messages or request `gmail.modify`. Queued
-  actions never block other work.
+  falls back to deterministic heuristics. Gmail's default connection requests only
+  `gmail.readonly` + `gmail.compose` (no send path; replies are drafts). Email organisation tags
+  are local (`gmail_messages.tags`); actual Gmail label write-back is a separate explicit opt-in
+  flow (`/api/integrations/gmail/connect?labels=1`) that requests `gmail.modify` only on user
+  action, derives capability from the granted scopes, uses add-only `messages.modify` and never
+  removes labels, marks read, archives, deletes or sends. Token refresh merges stored scopes when
+  the response omits them. Queued actions never block other work.
 - **OAuth and tokens.** Gmail/X/LinkedIn use signed, expiring HMAC state tokens (X's PKCE verifier
   is encrypted inside the state) and AES-256-GCM encrypted access/refresh tokens at rest. Tokens
   never reach a client view; provider errors are status-only so tokens cannot leak into logs.

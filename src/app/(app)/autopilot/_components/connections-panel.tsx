@@ -148,25 +148,53 @@ export function ConnectionsPanel({
           {t("gmailTitle")}
         </h3>
         {gmail.connected ? (
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-            <span
-              className={gmail.status === "needs_reconnect" ? "text-destructive" : "text-success"}
-            >
-              {gmail.status === "needs_reconnect" ? "needs reconnect" : t("gmailConnected")}
-            </span>
-            <span>{gmail.email}</span>
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={triage}>
-              {busy ? "…" : t("gmailTriage")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void run(() => disconnectGmailAction(), t("gmailDisconnect"))}
-            >
-              {t("gmailDisconnect")}
-            </Button>
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+              <span
+                className={gmail.status === "needs_reconnect" ? "text-destructive" : "text-success"}
+              >
+                {gmail.status === "needs_reconnect" ? "needs reconnect" : t("gmailConnected")}
+              </span>
+              <span>{gmail.email}</span>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={triage}>
+                {busy ? "…" : t("gmailTriage")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void run(() => disconnectGmailAction(), t("gmailDisconnect"))}
+              >
+                {t("gmailDisconnect")}
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+              {gmail.labelWriteBack ? (
+                <span className="text-success" data-slot="gmail-labels-on">
+                  {t("gmailLabelsOn")}
+                </span>
+              ) : (
+                <>
+                  <span className="text-muted-foreground" data-slot="gmail-labels-off">
+                    {t("gmailLabelsOff")}
+                  </span>
+                  {gmail.configured ? (
+                    <Button asChild size="xs" variant="outline">
+                      <a href="/api/integrations/gmail/connect?labels=1">
+                        {t("gmailEnableLabels")}
+                      </a>
+                    </Button>
+                  ) : null}
+                </>
+              )}
+              {gmail.labelWriteBack && gmail.configured ? (
+                <Button asChild size="xs" variant="ghost">
+                  <a href="/api/integrations/gmail/connect">{t("gmailUseMinimalScopes")}</a>
+                </Button>
+              ) : null}
+            </div>
+            <p className="font-mono text-[10px] text-muted-foreground">{t("gmailLabelsHint")}</p>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">

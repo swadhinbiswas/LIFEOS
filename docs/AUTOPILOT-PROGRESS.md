@@ -2,7 +2,7 @@
 
 > Read this first every session. Work on branch `feat/autopilot-24-7`. One small feature at a time;
 > never merge to `master`, never deploy to production, never use real accounts/data.
-> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-156).
+> Decisions are recorded in `docs/DECISIONS.md` (ADR-146 … ADR-157).
 
 ## Build order
 
@@ -65,6 +65,10 @@
 - [x] **Local email tags and sorting (ADR-156)** — `gmail_messages.tags` (migration 0030),
       tag vocabulary + audited `data.tag` AUTO action, service tag filter, dashboard chips;
       Gmail label write-back deliberately deferred pending explicit `gmail.modify` consent flow.
+- [x] **Explicit opt-in Gmail label write-back (ADR-157)** — separate `?labels=1` OAuth flow
+      requesting `gmail.modify` only on user action; capability derived from granted scopes;
+      `gmail_labels` cache (migration 0031); official Labels API + message/modify add-only;
+      best-effort audited action; refresh preserves scopes; UI status/opt-in/minimal link; tests.
 
 ## Session log
 
@@ -152,3 +156,25 @@
 - Blocked on owner keys still: real Gmail OAuth smoke test; fake Gmail transport covers triage,
   tasks, job updates, drafts and tags. Next: user review/merge decision; optional Gmail label
   write-back requires explicit scope consent.
+
+### 2026-12-25 — session 5 (complete)
+
+- Read `docs/AUTOPILOT-PROGRESS.md`; branch clean on `feat/autopilot-24-7` after session 4.
+- Built **explicit opt-in Gmail label write-back (ADR-157)**: separate
+  `/api/integrations/gmail/connect?labels=1` OAuth flow requested only on user action, adding
+  `gmail.modify` to the default `gmail.readonly` + `gmail.compose`; signed state records requested
+  mode; callback stores only actually granted scopes; connection view derives `labelWriteBack`
+  from granted scopes; refresh merges stored scopes when the token response omits them.
+- Added migration `0031` `gmail_labels` cache; official Gmail Labels API list/create and
+  add-only `messages/{id}/modify` (`applyLabelsToMessage`); triage applies `LifeOS/*` labels only
+  when capability present, records a separate audited `data.tag` action keyed
+  `gmail:labels:<gmailId>`, increments `labelsApplied`, and keeps local tags/other actions intact
+  if label write-back fails.
+- `/autopilot` Gmail section shows labels on/off, explicit "Enable Gmail labels (broader
+  permission)" opt-in link, "Use minimal Gmail access" return link, and bilingual explanation.
+- Gate green: typecheck, lint, format:check, **824 unit tests (117 files)**, 9/9 evals, build,
+  e2e `autopilot.spec.ts` + `a11y.spec.ts` **5 passed** (full axe × six presets).
+- Blocked on owner keys still: live Gmail consent/write-back smoke test; fake label-capable
+  transport, OAuth scope/fallback mocks and connection refresh tests cover all paths.
+- Next: user review/merge decision; optional follow-ups are real-key smoke tests once keys exist
+  or live re-label action for previously triaged messages (currently new triage passes only).

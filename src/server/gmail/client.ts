@@ -8,6 +8,17 @@ export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.compose",
 ] as const;
 
+/**
+ * ADR-157: applying labels to messages needs `gmail.modify` (there is no narrower message-label
+ * scope). It is requested ONLY by the explicit `/connect?labels=1` opt-in flow, never by default.
+ */
+export const GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
+export const GMAIL_LABEL_SCOPES = [...GMAIL_SCOPES, GMAIL_MODIFY_SCOPE] as const;
+
+export function hasGmailLabelWriteBack(scopes: readonly string[]): boolean {
+  return scopes.includes(GMAIL_MODIFY_SCOPE);
+}
+
 export const GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 const GMAIL_TIMEOUT_MS = 15_000;
 
@@ -39,6 +50,11 @@ export interface RawGmailMessage {
   payload?: RawPart;
 }
 
+export interface GmailLabel {
+  id: string;
+  name: string;
+}
+
 export interface GmailTransport {
   listMessageIds(query: string, maxResults: number): Promise<string[]>;
   getMessage(id: string): Promise<GmailMessageData>;
@@ -48,6 +64,11 @@ export interface GmailTransport {
     body: string;
     threadId?: string | null;
   }): Promise<{ draftId: string }>;
+  /** ADR-157 label write-back is optional and only called when the `gmail.modify` scope exists. */
+  listLabels?(): Promise<GmailLabel[]>;
+  createLabel?(name: string): Promise<GmailLabel>;
+  /** Adds label ids only — never removes INBOX/UNREAD or archives mail. */
+  addMessageLabels?(messageId: string, labelIds: string[]): Promise<void>;
 }
 
 function decodeBase64Url(data: string): string {
@@ -194,6 +215,55 @@ export function createGmailTransport(accessToken: string): GmailTransport {
       );
       if (!data.id) throw new Error("gmail draft response had no id");
       return { draftId: data.id };
+    },
+
+    async listLabels(): Promise<GmailLabel[]> {
+      const data = await jsonFetch<{ labels?: Array<{ id?: string; name?: string }> }>(
+        `${GMAIL_API_BASE}/labels`,
+        { method: "GET" },
+        accessToken,
+      );
+      return (data.labels ?? [])
+        .filter(
+          (label): label is { id: string; name: string } =>
+            typeof label.id === "string" &&
+            label.id.length > 0 &&
+            typeof label.name === "string" &&
+            label.name.length > 0,
+        )
+        .map((label) => ({ id: label.id, name: label.name }));
+    },
+
+    async createLabel(name: string): Promise<GmailLabel> {
+      const data = await jsonFetch<{ id?: string; name?: string }>(
+        `${GMAIL_API_BASE}/labels`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name,
+            labelListVisibility: "labelShow",
+            messageListVisibility: "show",
+          }),
+        },
+        accessToken,
+      );
+      if (!data.id) throw new Error("gmail label create response had no id");
+      return { id: data.id, name: data.name ?? name };
+    },
+
+    async addMessageLabels(messageId: string, labelIds: string[]): Promise<void> {
+      if (labelIds.length === 0) return;
+      // addLabelIds only: never removes labels or changes read/archive state.
+      await jsonFetch<unknown>(
+        `${GMAIL_API_BASE}/messages/${encodeURIComponent(messageId)}/modify`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ addLabelIds: labelIds }),
+        },
+        accessToken,
+      );
     },
   };
 }

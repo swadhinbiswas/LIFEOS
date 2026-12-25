@@ -20,7 +20,8 @@ import { gmail_drafts, gmail_messages } from "@/server/db/schema";
 import { getAiPrefs, getTimeZone } from "@/server/settings";
 
 import { createGmailTransport, type GmailMessageData, type GmailTransport } from "./client";
-import { getGmailAccessToken } from "./connections";
+import { getGmailAccessToken, getGmailConnectionView } from "./connections";
+import { applyLabelsToMessage, gmailLabelName } from "./labels";
 import { isEmailTag, serializeEmailTags, tagsForTriage, type EmailTag } from "./tags";
 
 /**
@@ -67,6 +68,11 @@ export interface TriageOptions {
   modelInfo?: { provider: string; modelId: string } | null;
   now?: Date;
   maxMessages?: number;
+  /**
+   * ADR-157: apply tags as Gmail labels. Defaults to the connection's granted `gmail.modify`
+   * capability when using the real transport; an injected transport defaults to false unless set.
+   */
+  labelWriteBack?: boolean;
 }
 
 export interface TriageSummary {
@@ -78,6 +84,8 @@ export interface TriageSummary {
   draftsCreated: number;
   /** Messages that received local LifeOS tags this pass (ADR-156). */
   tagged: number;
+  /** Messages that received Gmail label write-back this pass (ADR-157). */
+  labelsApplied: number;
   aiUsed: number;
   failures: number;
 }
@@ -457,6 +465,7 @@ interface ProcessCounts {
   jobUpdates: number;
   draftsCreated: number;
   tagged: number;
+  labelsApplied: number;
   aiUsed: number;
   failures: number;
   processed: number;
@@ -472,6 +481,7 @@ async function processMessage(
     now: Date;
     timeZone: string;
     settings: AutopilotSettings;
+    labelWriteBack: boolean;
   },
 ): Promise<ProcessCounts> {
   const counts: ProcessCounts = {
@@ -479,6 +489,7 @@ async function processMessage(
     jobUpdates: 0,
     draftsCreated: 0,
     tagged: 0,
+    labelsApplied: 0,
     aiUsed: 0,
     failures: 0,
     processed: 1,
@@ -676,6 +687,35 @@ async function processMessage(
     }
   }
 
+  // 5. Optional explicit opt-in Gmail label write-back (ADR-157). Only runs with `gmail.modify`
+  // capability; official Labels API, add-only modify; best-effort and separately audited.
+  if (options.labelWriteBack && tags.length > 0 && options.transport) {
+    try {
+      const action = await runAutoAction(
+        userId,
+        {
+          action: "data.tag",
+          summary: `Applied Gmail labels: ${tags.map(gmailLabelName).join(", ")}`.slice(0, 500),
+          payload: { gmailId: message.id, tags, destination: "gmail" },
+          dedupeKey: `gmail:labels:${message.id}`,
+          now: options.now,
+          timeZone: options.timeZone,
+        },
+        async () =>
+          applyLabelsToMessage(
+            userId,
+            options.transport as GmailTransport,
+            tags,
+            message.id,
+            options.now,
+          ),
+      );
+      if (action.ok) counts.labelsApplied += 1;
+    } catch {
+      counts.failures += 1;
+    }
+  }
+
   await db
     .update(gmail_messages)
     .set({
@@ -707,16 +747,21 @@ export async function triageGmailInbox(
     jobUpdates: 0,
     draftsCreated: 0,
     tagged: 0,
+    labelsApplied: 0,
     aiUsed: 0,
     failures: 0,
   };
 
   let transport: GmailTransport | null = options.transport ?? null;
+  let connectionLabelWriteBack = false;
   if (!transport) {
+    const connection = await getGmailConnectionView(userId);
+    connectionLabelWriteBack = connection.labelWriteBack;
     const auth = await getGmailAccessToken(userId, now);
     if (!auth.ok) return { ...empty, skipped: auth.reason };
     transport = createGmailTransport(auth.accessToken);
   }
+  const labelWriteBack = options.labelWriteBack ?? connectionLabelWriteBack;
 
   const [settings, timeZone, model] = await Promise.all([
     getAutopilotSettings(userId),
@@ -750,12 +795,14 @@ export async function triageGmailInbox(
         now,
         timeZone,
         settings,
+        labelWriteBack,
       });
       totals.processed += counts.processed;
       totals.tasksCreated += counts.tasksCreated;
       totals.jobUpdates += counts.jobUpdates;
       totals.draftsCreated += counts.draftsCreated;
       totals.tagged += counts.tagged;
+      totals.labelsApplied += counts.labelsApplied;
       totals.aiUsed += counts.aiUsed;
       totals.failures += counts.failures;
     } catch {

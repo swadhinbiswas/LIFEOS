@@ -42,6 +42,11 @@ this project aims for [Semantic Versioning](https://semver.org/) from v0.1.0.
   fixed triage/action vocabulary, audited AUTO `data.tag` actions idempotent per message, exact tag
   filtering in `listTriagedMessages`, and tag display on `/autopilot`; Gmail OAuth scopes stay
   `gmail.readonly` + `gmail.compose` (no message mutation).
+- **Opt-in Gmail label write-back (ADR-157)** — separate explicit `?labels=1` Gmail OAuth consent
+  flow requesting `gmail.modify` only on user action; capability derived from granted scopes;
+  cached `LifeOS/*` labels (`gmail_labels`, migration `0031`); add-only `messages.modify`; audited
+  AUTO `data.tag` write-back action; refresh preserves granted scopes; `/autopilot` status,
+  opt-in and return-to-minimal-access controls.
 
 ### Security
 

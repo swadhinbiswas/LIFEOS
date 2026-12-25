@@ -218,6 +218,13 @@
       "when": 1798214778462,
       "tag": "0030_gmail_local_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798217081850,
+      "tag": "0031_gmail_label_writeback",
+      "breakpoints": true
     }
   ]
 }

@@ -267,6 +267,24 @@ export const gmail_drafts = sqliteTable(
   (t) => [index("gmail_drafts_user_idx").on(t.user_id, t.created_at)],
 );
 
+/**
+ * Cached Gmail label ids per user (ADR-157). Labels are only created/applied when a connection
+ * explicitly opted into `gmail.modify`; the unique name key prevents duplicate label creation.
+ */
+export const gmail_labels = sqliteTable(
+  "gmail_labels",
+  {
+    id: text("id").primaryKey(),
+    user_id: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    gmail_label_id: text("gmail_label_id").notNull(),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex("gmail_labels_user_name_unq").on(t.user_id, t.name)],
+);
+
 // ---------------------------------------------------------------------------
 // Social (ADR-150)
 // ---------------------------------------------------------------------------

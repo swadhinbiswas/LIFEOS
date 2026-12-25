@@ -3934,3 +3934,48 @@ tag?)` filters by exact JSON tag value), and the dashboard shows tag chips next 
   - If write-back is added later it should reuse the same tag vocabulary mapped to prefixed Gmail
     labels (e.g. `LifeOS/Needs Reply`) and remain a `data.tag` auto action, with a separate policy
     decision for label creation/application.
+
+---
+
+## ADR-157 — Explicit opt-in Gmail label write-back (`gmail.modify`) with cached LifeOS labels
+
+- **Context:** ADR-156 kept email tags local because applying labels to Gmail messages needs
+  `gmail.modify`, a restricted scope broader than the default `gmail.readonly` + `gmail.compose`.
+  The safe next step is an explicit, separate consent flow for users who want the same tags as
+  actual Gmail labels — never widening the default connection and never adding send/delete/archive
+  behaviour.
+- **Decision:**
+  - **Two OAuth scope sets, chosen only by an explicit user action:**
+    - default connect `/api/integrations/gmail/connect` → `gmail.readonly` + `gmail.compose`
+      (unchanged, minimum access);
+    - opt-in `/api/integrations/gmail/connect?labels=1` → the same two scopes **plus**
+      `gmail.modify`. The signed OAuth state records the requested mode; the callback exchanges the
+      code with that mode's fallback scope list and stores only the scopes Google actually granted.
+      If the user declines the broader scope in Google's consent screen, the connection is stored
+      with the real granted scopes and label write-back stays off (honest state, no claim).
+  - **Capability is derived from stored granted scopes** (`hasGmailLabelWriteBack(view.scopes)`),
+    not from a UI checkbox. `/autopilot` shows "Gmail labels on" when the token has the scope and
+    otherwise "Gmail labels off (local tags only)" with an explicit
+    "Enable Gmail labels (broader permission)" button plus a "Use minimal Gmail access" link that
+    re-runs the default flow. The UI explains the broader permission in plain text.
+  - **Label vocabulary is the ADR-156 tag set mapped to prefixed names** (`LifeOS/Needs Reply`,
+    `LifeOS/Deadline`, `LifeOS/Job`, `LifeOS/Task Created`, etc.). Labels are found/created through
+    the official Gmail Labels API and cached per user in `gmail_labels` (migration `0031`);
+    applying them uses `POST /users/me/messages/{id}/modify` with `addLabelIds` only. LifeOS never
+    removes labels, never marks read, never archives, deletes or sends.
+  - **Write-back is best-effort and separately audited:** it runs only when the granted scope is
+    present and the transport supports label methods; it records its own AUTO `data.tag` action
+    keyed `gmail:labels:<gmailId>` (local tags keep `gmail:tags:<gmailId>`). Failures mark that
+    action failed, increment the triage failure count, and leave the local tags and all other
+    triage results intact; no whole-inbox failure.
+  - **Refresh preserves scopes.** A token refresh response that omits `scope` merges the existing
+    stored scopes instead of overwriting them with the default pair, so a label-enabled connection
+    does not silently lose the capability on the first refresh.
+  - **Tests use a fake label-capable transport**; real OAuth smoke tests still require owner keys.
+- **Consequences:**
+  - Default Gmail connections and all existing users are untouched; only a user who explicitly
+    clicks the opt-in link grants the broader scope, and they can return to minimal access.
+  - Gmail labels match local tags after the next triage pass; existing local messages are not
+    retro-labelled automatically unless retriaged/manually re-run (processed rows are skipped).
+  - Residual: `gmail.modify` technically also allows other write operations; the app has no code
+    path that sends or deletes mail, and the UI/ADR state the permission scope clearly.

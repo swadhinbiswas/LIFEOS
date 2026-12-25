@@ -28,6 +28,11 @@ const USER = "01HGMAIL00000000000000000001";
 
 class FakeTransport implements GmailTransport {
   drafts: Array<{ to: string; subject: string; body: string; threadId?: string | null }> = [];
+  labels: Array<{ id: string; name: string }> = [];
+  createdLabels: string[] = [];
+  addedLabels: Array<{ messageId: string; labelIds: string[] }> = [];
+  labelListCalls = 0;
+  failLabels = false;
   constructor(private messages: GmailMessageData[]) {}
   async listMessageIds(): Promise<string[]> {
     return this.messages.map((message) => message.id);
@@ -45,6 +50,20 @@ class FakeTransport implements GmailTransport {
   }): Promise<{ draftId: string }> {
     this.drafts.push(input);
     return { draftId: `remote-draft-${this.drafts.length}` };
+  }
+  async listLabels() {
+    this.labelListCalls += 1;
+    return [...this.labels];
+  }
+  async createLabel(name: string) {
+    const label = { id: `label-${this.createdLabels.length + 1}-${name}`, name };
+    this.createdLabels.push(name);
+    this.labels.push(label);
+    return label;
+  }
+  async addMessageLabels(messageId: string, labelIds: string[]) {
+    if (this.failLabels) throw new Error("label modify failed");
+    this.addedLabels.push({ messageId, labelIds });
   }
 }
 
@@ -287,6 +306,9 @@ describe("gmail parsing, triage and drafts (ADR-148)", () => {
     expect(await listTriagedMessages(USER, 20, "deadline")).toHaveLength(1);
     expect(await listTriagedMessages(USER, 20, "ai-triaged")).toHaveLength(0);
     expect(await listTriagedMessages(USER, 20, "not-a-tag" as never)).toEqual([]);
+    // Default triage never touches Gmail labels; write-back is opt-in only (ADR-157).
+    expect(transport.createdLabels).toEqual([]);
+    expect(transport.addedLabels).toEqual([]);
 
     // The dashboard read model exposes the local tags without any token/secret fields.
     const { getAutopilotDashboard } = await import("@/server/autopilot/dashboard");

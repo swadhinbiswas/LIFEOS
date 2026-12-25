@@ -1672,7 +1672,12 @@
       "save": "Save settings",
       "saved": "Saved.",
       "aiNarration": "AI narration for briefs",
-      "aiNarrationHint": "Opt-in: when an AI provider is configured and within the daily limit, morning and evening digests are rewritten from the same real data; the deterministic text is the fallback."
+      "aiNarrationHint": "Opt-in: when an AI provider is configured and within the daily limit, morning and evening digests are rewritten from the same real data; the deterministic text is the fallback.",
+      "gmailLabelsOn": "Gmail labels on",
+      "gmailLabelsOff": "Gmail labels off (local tags only)",
+      "gmailEnableLabels": "Enable Gmail labels (broader permission)",
+      "gmailUseMinimalScopes": "Use minimal Gmail access",
+      "gmailLabelsHint": "Optional: requests Gmail modify permission to add LifeOS/* labels. LifeOS still never sends or deletes mail; reconnect with minimal access to turn labels off."
     }
   },
   "About": {
